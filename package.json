@@ -1,0 +1,24 @@
+{
+  "name": "redzone-2",
+  "version": "2.0.0",
+  "description": "RED ZONE 2: a 2.5D survival shooter. Hold Sector 7 against the Red Zone with weapons, defenses and AI-bonded animal companions.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/sim.test.js test/marathon.test.js",
+    "balance": "node test/balance.mjs"
+  },
+  "author": "Fabio Votta",
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/saira": "^6.0.0",
+    "@fontsource/saira-extra-condensed": "^6.0.0",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
