@@ -85,7 +85,7 @@ export class Ragdolls {
   }
   draw(stump, budget) {
     const fx = [0, 0, 0, 0], tint = [1, 1, 1, 0];
-    for (const d of this.list) { const k = d.tint * (d.burn ? 1 - 0.6 * Math.min(1, d.t / 3) : 1); fx[0] = Math.max(0, 0.35 - d.t * 3); fx[1] = d.burn ? Math.max(0, 1 - d.t / 4) : 0; fx[2] = Math.min(1, d.fade); tint[0] = tint[1] = tint[2] = k; tint[3] = Math.max(0, 0.8 - d.t * 2.2);
+    for (const d of this.list) { const k = d.tint * (0.55 + 0.45 * Math.max(0, 1 - d.t / 2.5)) * (d.burn ? 1 - 0.6 * Math.min(1, d.t / 3) : 1); fx[0] = Math.max(0, 0.35 - d.t * 3); fx[1] = d.burn ? Math.max(0, 1 - d.t / 4) : 0; fx[2] = Math.min(1, d.fade); tint[0] = tint[1] = tint[2] = k; tint[3] = Math.max(0, 0.8 - d.t * 2.2);
       for (const b of d.bodies) d.rig.put(b.i, b.mat, fx, tint); tint[0] = tint[1] = tint[2] = 0.9; tint[3] = 1;
       for (const c of d.cuts) { const b = c.b, o = b.rot(c.x, c.y, c.z, T0), s = Math.min(2.6, 0.55 + b.s.x * 0.6) * (d.fade ? 1 - d.fade : 1); stump.put(0, _m.compose(_p.set(b.x + o[0], b.y + o[1], b.z + o[2]), _q.set(b.qx, b.qy, b.qz, b.qw), _s.set(s, s * c.k, s)), fx, tint); } }
   }

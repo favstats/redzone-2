@@ -1,6 +1,6 @@
 # Red Zone 2
 
-A 2.5D survival shooter for the browser, and the sequel to [Red Zone](https://github.com/favstats/redzone).
+A side-scrolling 2.5D survival shooter for the browser that turns into a first-person one whenever you like, and the sequel to [Red Zone](https://github.com/favstats/redzone).
 
 **[Play it in your browser](https://favstats.github.io/redzone-2/)**
 
@@ -23,15 +23,40 @@ Go to [favstats.github.io/redzone-2](https://favstats.github.io/redzone-2/). The
 | B, V, M | Barricade, vines, mine |
 | H | Healing platform for companions |
 | Q | Special ability |
+| C | Look through the Captain's eyes, and back |
 | K | Skill tree |
 | F | Damage numbers |
 | Esc | Pause |
 
 ## What carried over
 
-Eight weapons, five turret types, barricades, vines, mines, healing platforms, the animal companions with their lines, graves and Dolphin revivals, combos and power mode, three bosses, weather, hazards, night mode, the skill tree, achievements and the minimap.
+Eight weapons, five turret types, barricades, vines, mines, healing platforms, the animal companions with their lines, graves and Dolphin revivals, combos and power mode, three bosses, weather, hazards, night mode, the skill tree and achievements.
 
-![A night wave in the rain](shots/night-rain.jpg)
+![A wave in the rail yard](shots/rail-yard.jpg)
+
+## The way out
+
+![Holding the ring until the bridge comes down](shots/bridge.jpg)
+
+**One long strip, never the same twice.** Hold a zone through its waves and the way on opens. The yard, the rail yard, the hospital, the docks and the nest each have their own ground, light, cover and enemies. Between them lie passages put together from building blocks: hold the ring until a bridge comes down, start two relays, blow a rockfall, break an ambush, or outrun the Zone itself.
+
+**Held ground can be lost.** A beacon keeps each zone you take. Now and then the Zone drops something on one behind you. Go back and save it, or let it go.
+
+**Everything falls from the sky.** Enemies come in pods, supplies and companions under parachutes, your own turrets and walls slam down where you point. A red mark is theirs, a teal mark is yours.
+
+**Five new enemies.** The Warden walks behind a shield, so get around it. The Bloater bursts. The Harrier flies over walls and dives. The Lancer aims a line at you before it fires. The Howler drives the others into a rage.
+
+**Both views, any time.** Press C to go from the tilted camera into the Captain's eyes and back.
+
+![A fight through the Captain's eyes](shots/first-person.jpg)
+
+**Easy to read.** Whatever is alive has a bright edge, red for them and teal for you, and the dead go dark. The interface says little: a thin line at the top shows the strip, where you are and what is falling. Rings around turrets show how long a boost lasts, and spent pods sink out of the way.
+
+![A crowded fight in the nest](shots/nest.jpg)
+
+**The Captain** now wears emperor penguin combat armour.
+
+![The Captain](shots/captain.jpg)
 
 ## What changed
 
@@ -39,9 +64,7 @@ Eight weapons, five turret types, barricades, vines, mines, healing platforms, t
 
 **Physics and light.** The fog, smoke and blood are a fluid simulation running on the graphics card: bodies leave wakes, bullets cut tunnels, blasts punch holes, and blood runs with the rain into the puddles. Everything that dies falls with real weight, loses limbs where it was hit, piles up and can be thrown again by the next explosion. The torch, muzzle flashes and explosions cast moving shadows through the fog.
 
-![After the fight](shots/aftermath.jpg)
-
-**One take.** The camera swoops from the menu into the fight, bosses get an entrance, the last kill slows down, and it pulls away when you fall. Press any key to hurry an entrance along, or turn off Cinematic camera in Settings. It starts turned off if your system asks for reduced motion.
+**One take.** The camera swoops from the menu into the fight, bosses get an entrance from an angle where you can see them, the last kill slows down, and it pulls away when you fall. Press any key to hurry an entrance along, or turn off Cinematic camera in Settings. It starts turned off if your system asks for reduced motion.
 
 **Fixed from the first game**
 
@@ -55,7 +78,6 @@ Eight weapons, five turret types, barricades, vines, mines, healing platforms, t
 
 **Rebalanced**
 
-- A larger arena with a camera that follows you.
 - The dash goes where you are moving and briefly protects you.
 - A weapon drops at the start of each wave through wave 9. In the first game most runs never found one.
 - Bosses drop a weapon and a skill point, and every third wave gives a skill point. Skills and achievements are saved between runs.

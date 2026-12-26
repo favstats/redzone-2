@@ -5,7 +5,7 @@ import { WEAPONS, TURRETS, ARENA, COMPANIONS, ACHIEVEMENTS } from '../src/sim/da
 import { bot, rng } from './bot.js';
 
 const DT = 1 / 60;
-function game(seed = 1, progress) { const g = new Game({ random: rng(seed), progress }); g.start(); g.events = {}; g.on((t) => { g.events[t] = (g.events[t] || 0) + 1; }); return g; }
+function game(seed = 1, progress) { const g = new Game({ random: rng(seed), progress, plain: true }); g.start(); g.events = {}; g.on((t) => { g.events[t] = (g.events[t] || 0) + 1; }); return g; }
 function run(g, sec, each) { for (let t = 0; t < sec && g.playing; t += DT) { each?.(g); g.update(DT); check(g); } }
 function check(g) {
   for (const list of [[g.player], g.enemies, g.allies, g.bullets, g.pickups, g.turrets])
@@ -27,7 +27,7 @@ test('every weapon kills, spends ammo and reloads', () => {
       g.input.aimX = p.x + 150; g.input.aimY = g.enemies[0].y; g.input.fire = true; run(g, 0.5);
     }
     assert.ok(g.kills >= 1, `${w.name} never killed`);
-    const had = w.mag + w.reserve; w.mag = 0; g.input.fire = false; const res = w.reserve;
+    const had = w.mag + w.reserve; w.mag = 0; g.pickups.length = 0; g.enemies.length = 0; g.input.fire = false; const res = w.reserve;
     run(g, w.reload + 0.2); assert.ok(w.mag > 0 && w.reserve < res, `${w.name} did not auto-reload (${had})`);
   }
 });
@@ -84,10 +84,10 @@ test('timed effects wear off', () => {
 
 test('bosses fight and die, with every special seen', () => {
   for (const [wave, kind, ev] of [[5, 'boss', 'bossPhase'], [10, 'necromancer', 'summon'], [15, 'titan', 'quake']]) {
-    const g = game(wave); g.wave = wave; g.waveTime = 0; const b = g.spawnBoss(kind); b.x = 1000; b.y = 520;
+    const g = game(wave); g.wave = wave; g.waveTime = 0; const b = g.wakeBoss(kind, 1000, 520);
     for (let t = 0; t < 14; t += DT) { g.player.hp = 100; g.update(DT); check(g); }
     assert.ok(g.events[ev] >= 1, `${kind} never did ${ev}`); const sp = g.progress.skillPoints; g.hitEnemy(b, 1e6, { fromPlayer: true }); g.update(DT);
-    assert.equal(g.events.bossDown, 1); assert.ok(g.progress.skillPoints > sp); assert.ok(g.pickups.some((k) => k.type === 'weapon'));
+    assert.equal(g.events.bossDown, 1); assert.ok(g.progress.skillPoints > sp); assert.ok(g.drops.some((d) => d.kind === 'weapon')); g.enemies.length = 0; g.player.x = 200; run(g, 3); assert.ok(g.pickups.some((k) => k.type === 'weapon'));
   }
 });
 

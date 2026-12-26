@@ -1,50 +1,119 @@
 // Sculpted bodies: the Captain, the infected and the companions. +Z is forward, +X is the left hand.
+import * as THREE from 'three';
 import { mesh, box, cyl, cone, sph, ico, caps, tor, ext, taper, jitter } from './kit.js';
 import { L } from './sdf.js';
 import { GUNS } from './models.js';
 const TEAL = '#4fd8c4', HOT = '#ff4a1e', sin = Math.sin, cos = Math.cos, PI = Math.PI;
 
 // ------------------------------------------------------------------ Captain Favnon Peng
+// Captain Favnon Peng in emperor plate: a segmented black carapace, a scarred bone breast, a burnt
+// amber throat, a hooked steel beak for a visor, fin blades on both arms and webbed ice boots.
+const EMP = { shell: '#161c22', shell2: '#0b0e11', edge: '#36414b', bone: '#ddd2b8', bone2: '#b3a88f', amber: '#ff8f0a', amber2: '#c25c00', steel: '#6a757e' };
+const PLATE = { ro: 0.50, me: 0.42, vary: 0.10 }, HORN = { ro: 0.66, me: 0.0, vary: 0.12 }, GOLD = { ro: 0.50, me: 0.30, vary: 0.10, sat: 0.95 };
+// One armour plate cut from an egg: azimuth a0..a1 (0 = front), elevation e0..e1, with thickness and a chamfered rim.
+function plate({ c = [0, 0, 0], s, a0, a1, e0, e1, r = 1, th = 0.10, ch = 0.035, egg = 0.10, nu = 8, nv = 5 }) {
+  if (a1 < a0) [a0, a1] = [a1, a0];
+  const pos = [], idx = [], at = (u, v, k) => { const a = a0 + (a1 - a0) * u, e = e0 + (e1 - e0) * v, q = (r - k) * (1 - egg * sin(e)); pos.push(c[0] + sin(a) * cos(e) * s[0] * q, c[1] + sin(e) * s[1] * (r - k), c[2] + cos(a) * cos(e) * s[2] * q); };
+  const N = nu + 2, M = nv + 2, su = ch / Math.max(0.2, Math.abs(a1 - a0)), sv = ch / Math.max(0.2, Math.abs(e1 - e0)), U = [0, ...Array.from({ length: nu }, (_, i) => su + (1 - 2 * su) * i / (nu - 1)), 1], V = [0, ...Array.from({ length: nv }, (_, i) => sv + (1 - 2 * sv) * i / (nv - 1)), 1];
+  for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) at(U[i], V[j], i === 0 || j === 0 || i === N - 1 || j === M - 1 ? 0.03 : 0);
+  for (let j = 0; j < M - 1; j++) for (let i = 0; i < N - 1; i++) { const k = j * N + i; idx.push(k, k + 1, k + N, k + 1, k + N + 1, k + N); }
+  const ring = []; for (let i = 0; i < N; i++) ring.push([U[i], 0]); for (let j = 1; j < M; j++) ring.push([1, V[j]]); for (let i = N - 2; i >= 0; i--) ring.push([U[i], 1]); for (let j = M - 2; j > 0; j--) ring.push([0, V[j]]);
+  const b0 = pos.length / 3; for (const [u, v] of ring) { at(u, v, 0.03); at(u, v, th); } for (let i = 0; i < ring.length; i++) { const k = b0 + i * 2, n = b0 + ((i + 1) % ring.length) * 2; idx.push(k, k + 1, n, n, k + 1, n + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); return g;
+}
+// A loft through diamond cross sections [x half width, top, bottom, z], faceted: the beak and the claws.
+function beak(sec) {
+  const pos = [], tri = (...p) => p.forEach((q) => pos.push(...q)), R = sec.map(([w, t, b, z, m = (t + b) / 2]) => [[0, t, z], [w, m, z], [0, b, z], [-w, m, z]]);
+  for (let i = 0; i < R.length - 1; i++) for (let k = 0; k < 4; k++) { const A = R[i][k], B = R[i][(k + 1) % 4], C = R[i + 1][k], D = R[i + 1][(k + 1) % 4]; tri(A, C, B); tri(B, C, D); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); return g;
+}
+const emperorHead = (b) => {
+  const { shell, shell2, bone, amber, amber2, edge, steel } = EMP, c = [0, 0.135, -0.02], s = [0.132, 0.150, 0.158], hp = (o) => plate({ c, s, egg: 0.02, th: 0.14, ...o });
+  b.add(sph(0.122, 16, 12), shell2, { p: c, s: [1, 1.12, 1.16], ro: 0.7 }).add(cyl(0.115, 0.15, 0.12, 14), shell2, { p: [0, 0.005, -0.01], ro: 0.85 });
+  for (const q of [1, -1]) b.add(hp({ a0: q * 0.10, a1: q * 1.12, e0: 0.42, e1: 1.42 }), shell, PLATE).add(hp({ a0: q * 1.18, a1: q * 3.02, e0: 0.46, e1: 1.42 }), shell, PLATE).add(hp({ a0: q * 1.95, a1: q * 3.02, e0: -0.75, e1: 0.40 }), shell, PLATE)
+    .add(hp({ a0: q * 1.08, a1: q * 1.86, e0: -0.55, e1: 0.36, r: 1.035 }), amber, GOLD).add(hp({ a0: q * 0.62, a1: q * 1.05, e0: -0.80, e1: -0.10, r: 0.99 }), shell, PLATE).add(hp({ a0: q * 0.72, a1: q * 1.5, e0: -1.05, e1: -0.62, r: 1.02 }), amber2, GOLD);
+  // brow, eyes, crest
+  b.pair(box(0.105, 0.030, 0.072, 0.010), shell, { p: [0.066, 0.192, 0.108], r: [0.30, 0.50, -0.36], ...PLATE }).pair(box(0.082, 0.034, 0.03, 0.004), '#030506', { p: [0.066, 0.158, 0.118], r: [0.05, 0.55, -0.30], ro: 0.1 }).pair(box(0.066, 0.0125, 0.012, 0.003), TEAL, { p: [0.068, 0.159, 0.134], r: [0.05, 0.55, -0.32], e: TEAL, ei: 5.5 });
+  b.add(ext([[-0.13, 0.012], [-0.03, 0.055], [0.09, 0.05], [0.19, 0.085], [0.12, 0.012], [0.13, -0.03], [-0.10, -0.03]], 0.022, 0.007), edge, { p: [0, 0.272, -0.01], r: [0, PI / 2, 0], ...PLATE });
+  // the beak: hooked upper blade, amber lower jaw
+  b.add(beak([[0.082, 0.182, 0.085, 0.095, 0.112], [0.064, 0.176, 0.082, 0.165, 0.106], [0.044, 0.158, 0.076, 0.235, 0.096], [0.028, 0.128, 0.060, 0.300, 0.082], [0.012, 0.088, 0.036, 0.340, 0.058], [0.001, 0.034, 0.014, 0.352, 0.022]]), shell, { ...PLATE, ro: 0.42, me: 0.55 })
+    .add(beak([[0.070, 0.088, 0.030, 0.085, 0.072], [0.050, 0.082, 0.032, 0.170, 0.068], [0.028, 0.072, 0.040, 0.240, 0.060], [0.002, 0.056, 0.048, 0.292, 0.052]]), amber, GOLD).pair(box(0.004, 0.006, 0.12, 0), amber, { p: [0.050, 0.118, 0.215], r: [0.10, -0.22, 0], ...GOLD }).pair(sph(0.007, 6, 5), '#030506', { p: [0.034, 0.146, 0.215], s: [0.6, 0.7, 2] });
+  b.add(tor(0.145, 0.026, 8, 24), shell, { p: [0, -0.022, -0.005], r: [PI / 2 - 0.10, 0, 0], ...PLATE }).pair(cyl(0.020, 0.024, 0.04, 8), steel, { p: [0.10, 0.02, 0.085], r: [PI / 2 - 0.1, 0, -0.7], me: 0.8, ro: 0.4 });
+};
+// One arm: suit sleeve, three feather plates on the shoulder, gauntlet, and the fin that trails off the elbow.
+const flipper = (b, s, sh, el, ha) => {
+  const { shell, shell2, bone, bone2, edge, amber, steel } = EMP, v = (k, y = 0) => [0, 1, 2].map((i) => el[i] + (ha[i] - el[i]) * k + (i === 1 ? y : 0)), d = [ha[0] - el[0], ha[1] - el[1], ha[2] - el[2]], L2 = Math.hypot(...d), rot = [-Math.asin(d[1] / L2), Math.atan2(d[0], d[2]), 0];
+  b.body([L(sh, el, 0.074, 0.058, shell2), L(el, ha, 0.060, 0.044, shell2), L(ha, [ha[0], ha[1] + 0.005, ha[2] + 0.05], 0.050, 0.042, shell2)], { h: 0.022, n: 0.012, nf: 14, k: 0.02, ro: 0.88 });
+  const c = [sh[0] + 0.010 * s, sh[1] - 0.045, sh[2]], pl = (e0, e1, r, col, o) => b.add(plate({ c, s: [0.142, 0.135, 0.140], a0: s * (PI / 2 - 1.22), a1: s * (PI / 2 + 1.22), e0, e1, r, egg: -0.05, th: 0.16, nu: 9, nv: 4 }), col, o);
+  pl(-0.62, -0.06, 0.95, shell2, PLATE); pl(-0.16, 0.42, 1.06, shell, PLATE); pl(0.34, 1.25, 1.17, shell, PLATE); pl(0.30, 0.345, 1.185, bone, HORN);
+  b.add(box(0.108, 0.098, L2 * 0.62, 0.022), shell, { p: v(0.46), r: rot, ...PLATE }).add(box(0.118, 0.108, 0.028, 0.012), edge, { p: v(0.75), r: rot, ...PLATE }).add(box(0.060, 0.012, L2 * 0.44, 0.004), bone2, { p: v(0.46, 0.055), r: rot, ...HORN }).add(box(0.010, 0.014, L2 * 0.40, 0.003), TEAL, { p: [v(0.46)[0] + 0.057 * s, v(0.46)[1] + 0.012, v(0.46)[2]], r: rot, e: TEAL, ei: 2.2 });
+  // fin blade: swept back, bone edge underneath
+  const fin = (k, w) => ext([[0.10, 0.045 * k], [-0.02, 0.070 * k], [-0.20, 0.050 * k], [-0.36, -0.020], [-0.44, -0.115], [-0.33, -0.105 * k], [-0.17, -0.092 * k], [0.00, -0.072 * k], [0.10, -0.045 * k]], w, 0.008), yaw = rot[1] - PI / 2 + 0.28 * s;
+  b.add(fin(1, 0.030), shell, { p: [el[0] + 0.055 * s, el[1], el[2] + 0.02], r: [0, yaw, 0.14], ...PLATE }).add(fin(1.13, 0.010), bone, { p: [el[0] + 0.055 * s, el[1] - 0.012, el[2] + 0.02], r: [0, yaw, 0.14], ...HORN }).add(fin(0.55, 0.052), shell2, { p: [el[0] + 0.055 * s, el[1] + 0.004, el[2] + 0.03], r: [0, yaw, 0.14], ...PLATE });
+  for (let i = 0; i < 3; i++) b.add(box(0.024, 0.018, 0.036, 0.005), steel, { p: [ha[0] + (i - 1) * 0.029, ha[1] + 0.044, ha[2] + 0.03], me: 0.8, ro: 0.4 });
+};
+const ARM_R = [[0.285, 0.475, -0.01], [0.335, 0.27, 0.13], [0.17, 0.3, 0.4]], ARM_L = [[-0.285, 0.475, -0.01], [-0.315, 0.25, 0.19], [0.08, 0.27, 0.6]];
 export function playerDef() {
-  const suit = '#2a2d2a', suit2 = '#1d2022', plate = '#4a473d', coat = '#2e2a22', strap = '#3a2f21', blk = '#131516', scarf = '#6a1a16', arm = { ro: 0.74, me: 0.06 }, hard = { h: 0.018, n: 0.005, nf: 16, k: 0.014, ro: 0.62, mott: ['#2c2a25', 13, 0.7] };
-  const leg = (s) => mesh((b) => b
-    .body([L([0, 0.02, 0], [0.01 * s, -0.24, 0.025], 0.108, 0.088, suit), L([0.01 * s, -0.24, 0.025], [0, -0.42, 0.03], 0.09, 0.066, suit), L([0, -0.42, 0.03], [0, -0.56, -0.015], 0.07, 0.078, suit), L([0, -0.56, -0.015], [0, -0.74, 0.0], 0.078, 0.064, suit2), L([0, -0.7, 0], [0, -0.86, 0.01], 0.07, 0.062, blk), L([0, -0.885, 0], [0, -0.89, 0.16], 0.058, 0.048, blk, { s: [1, 0.8, 1] })], { h: 0.022, n: 0.024, nf: 15, k: 0.03, ro: 0.95, mott: ['#191b1b', 8, 0.6] })
-    .body([L([0.02 * s, -0.12, 0.07], [0.015 * s, -0.24, 0.08], 0.07, 0.058, plate, { s: [1, 1, 0.6], ...arm }), L([0, -0.42, 0.075], null, 0.062, 0.062, blk, { s: [1, 1.1, 0.75], ro: 0.6 }), L([0, -0.53, 0.05], [0, -0.7, 0.05], 0.058, 0.044, plate, { s: [1, 1, 0.65], ...arm })], hard)
-    .add(box(0.05, 0.16, 0.11, 0.02), strap, { p: [0.115 * s, -0.18, 0], ro: 0.95 }).add(tor(0.1, 0.011, 5, 16), blk, { p: [0.01 * s, -0.12, 0.012], r: [PI / 2, 0, 0] }).add(tor(0.092, 0.011, 5, 16), blk, { p: [0.01 * s, -0.27, 0.02], r: [PI / 2, 0, 0] }));
-  // Oilskin coat, split at the front and torn at the hem.
-  const tails = mesh((b) => { const f = []; for (let i = 0; i < 9; i++) { const a = -2.35 + (i / 8) * 4.7 + PI, x = sin(a), z = cos(a), l = -0.5 - ((i * 5) % 4) * 0.055; f.push(L([x * 0.13, 0.08, z * 0.1], [x * (0.25 + (i % 2) * 0.02), l, z * 0.25 - 0.02], 0.06, 0.026, i % 3 ? coat : '#25221c', { k: 0.045 })); } b.body(f, { h: 0.024, n: 0.035, nf: 11, k: 0.045, ro: 0.72, mott: ['#17140f', 7, 0.7] }); });
+  const { shell, shell2, edge, bone, bone2, amber, amber2, steel } = EMP;
+  const leg = (s) => mesh((b) => { // short, thick and planted
+    b.body([L([0, 0.02, 0], [0.012 * s, -0.24, 0.02], 0.135, 0.108, shell2), L([0.012 * s, -0.24, 0.02], [0, -0.46, 0.02], 0.108, 0.086, shell2), L([0, -0.46, 0.02], [0, -0.80, 0.0], 0.088, 0.078, shell2)], { h: 0.026, n: 0.014, nf: 15, k: 0.03, ro: 0.92 });
+    const q = (cy, sx, sy, sz, a0, a1, e0, e1, col, o, r = 1) => b.add(plate({ c: [0.01 * s, cy, 0.01], s: [sx, sy, sz], a0, a1, e0, e1, r, egg: 0, th: 0.16, nu: 7, nv: 4 }), col, o);
+    q(-0.12, 0.158, 0.24, 0.165, s * -0.45, s * 1.0, -0.75, 0.55, shell, PLATE); q(-0.12, 0.158, 0.24, 0.165, s * 1.08, s * 2.4, -0.75, 0.55, shell, PLATE);
+    q(-0.44, 0.115, 0.095, 0.130, -0.95, 0.95, -0.9, 0.9, edge, PLATE, 1.05);
+    q(-0.66, 0.122, 0.22, 0.125, -0.62, 0.62, -0.85, 0.72, bone, HORN, 1.05); q(-0.66, 0.122, 0.22, 0.125, 0.70, 2.2, -0.85, 0.72, shell, PLATE); q(-0.66, 0.122, 0.22, 0.125, -2.2, -0.70, -0.85, 0.72, shell, PLATE);
+    // webbed boot: a black sole plate, amber web, steel claws
+    const web = [[-0.075, -0.10], [-0.085, 0.02], [-0.155, 0.17], [-0.075, 0.185], [0, 0.245], [0.075, 0.185], [0.155, 0.17], [0.085, 0.02], [0.075, -0.10]].map(([x, z]) => [x, -z]);
+    b.add(ext(web, 0.050, 0.012), shell2, { p: [0, -0.895, 0.0], r: [-PI / 2, 0, 0], ro: 0.8 }).add(ext(web.map(([x, z]) => [x * 0.90, z * 0.92]), 0.020, 0.010), amber, { p: [0, -0.855, 0.004], r: [-PI / 2, 0, 0], ...GOLD });
+    b.add(beak([[0.080, -0.775, -0.865, -0.095], [0.085, -0.770, -0.865, -0.01], [0.062, -0.808, -0.865, 0.085], [0.022, -0.845, -0.866, 0.165]]), shell, PLATE);
+    for (const a of [-0.62, 0, 0.62]) b.add(box(0.042, 0.034, 0.10, 0.012), shell, { p: [sin(a) * 0.155, -0.850, 0.035 + cos(a) * 0.135], r: [0.16, a, 0], ...PLATE }).add(beak([[0.018, -0.832, -0.884, 0], [0.013, -0.838, -0.888, 0.045], [0.001, -0.892, -0.900, 0.088]].map(([w, t, u, z]) => [w, t + 0.855, u + 0.855, z])), steel, { p: [sin(a) * 0.215, -0.855, 0.035 + cos(a) * 0.185], r: [0, a, 0], me: 0.8, ro: 0.35 });
+    b.add(tor(0.092, 0.016, 6, 18), edge, { p: [0, -0.80, 0], r: [PI / 2, 0, 0], ...PLATE });
+  });
+  // Dress-coat tails in plate, a rudder between them, a skirt of short feathers.
+  const tails = mesh((b) => {
+    b.add(cyl(0.20, 0.185, 0.16, 18), shell2, { p: [0, 0.0, 0], s: [1.12, 1, 0.96], ro: 0.88 });
+    for (const s of [-1, 1]) b.add(ext([[-0.062, 0.06], [0.062, 0.06], [0.074, -0.16], [0.052, -0.36], [0.012, -0.53], [-0.040, -0.37], [-0.066, -0.16]], 0.020, 0.010), shell, { p: [0.098 * s, 0.0, -0.205], r: [0.36, PI, 0.10 * s], ...PLATE }).add(ext([[-0.004, 0.04], [0.004, 0.04], [0.006, -0.34], [0, -0.44], [-0.006, -0.34]], 0.028, 0.002), bone, { p: [0.100 * s, 0.0, -0.206], r: [0.36, PI, 0.10 * s], ...HORN });
+    b.add(ext([[-0.05, 0.05], [0.05, 0.05], [0.058, -0.12], [0, -0.24], [-0.058, -0.12]], 0.026, 0.012), edge, { p: [0, -0.01, -0.195], r: [0.62, 0, 0], ...PLATE });
+    const sk = (a, l, col) => b.add(ext([[-0.070, 0], [0.070, 0], [0.064, -l * 0.7], [0, -l], [-0.064, -l * 0.7]], 0.018, 0.010), col, { p: [sin(a) * 0.236, 0.045, cos(a) * 0.205], r: [-0.18, a, 0], ...PLATE });
+    for (const a of [0.92, 1.50, 2.06]) { sk(a, 0.21, a > 1.2 && a < 1.8 ? edge : shell); sk(-a, 0.21, a > 1.2 && a < 1.8 ? edge : shell); } sk(0.34, 0.16, shell2); sk(-0.34, 0.16, shell2);
+  });
   const torso = mesh((b) => {
-    b.body([L([0, 0, 0], [0, 0.12, 0], 0.135, 0.135, coat, { s: [1.15, 1, 0.88] }), L([0, 0.16, 0], [0, 0.42, 0], 0.14, 0.18, coat, { s: [1.12, 1, 0.82] }), L([-0.19, 0.5, -0.01], [0.19, 0.5, -0.01], 0.092, 0.092, coat), L([0, 0.5, -0.02], [0, 0.63, 0.01], 0.085, 0.066, suit2), L([-0.12, 0.56, -0.05], [0.12, 0.56, -0.05], 0.075, 0.075, coat)], { h: 0.022, n: 0.022, nf: 13, k: 0.045, ro: 0.84, mott: ['#17140f', 7, 0.6] })
-      .add(jitter(ext([[-0.13, 0.12], [-0.09, 0.17], [0.09, 0.17], [0.13, 0.12], [0.14, -0.1], [0.1, -0.15], [-0.1, -0.15], [-0.14, -0.1]], 0.035, 0.016), 0.004), plate, { p: [0, 0.4, 0.15], r: [-0.1, 0, 0], ro: 0.8, me: 0.05 }).add(ext([[-0.11, 0.05], [0.11, 0.05], [0.1, -0.05], [-0.1, -0.05]], 0.03, 0.012), '#3a382f', { p: [0, 0.2, 0.135], ro: 0.85 }).pair(box(0.045, 0.24, 0.02, 0.006), strap, { p: [0.095, 0.52, 0.115], r: [-0.55, 0, -0.08], ro: 0.97 }).pair(box(0.06, 0.085, 0.045, 0.012), '#2f2f27', { p: [0.052, 0.335, 0.195], r: [-0.1, 0, 0.03], ro: 0.97 })
-      .body([L([0.235, 0.545, 0], [0.3, 0.47, 0], 0.08, 0.07, plate, { s: [0.75, 0.62, 1.1], ...arm }), L([0.31, 0.45, 0], [0.325, 0.37, 0], 0.08, 0.065, plate, { s: [0.5, 1, 1.05], ...arm })], hard)
-      .body([L([-0.235, 0.545, 0], [-0.3, 0.47, 0], 0.08, 0.07, '#4c1a15', { s: [0.75, 0.62, 1.1], ...arm }), L([-0.31, 0.45, 0], [-0.325, 0.37, 0], 0.08, 0.065, plate, { s: [0.5, 1, 1.05], ...arm })], hard)
-      .add(box(0.3, 0.05, 0.27, 0.02), strap, { p: [0, 0.055, 0], ro: 0.95 }).add(box(0.05, 0.04, 0.02, 0.006), '#6d6a5e', { p: [0, 0.055, 0.142], me: 0.8, ro: 0.5 });
-    [-0.14, -0.05, 0.05, 0.14].forEach((x, i) => b.add(box(0.066, 0.09, 0.05, 0.016), i % 2 ? '#35342a' : '#2b2c25', { p: [x, 0.085, 0.14 - Math.abs(x) * 0.3], r: [0, x * 2, (i - 1.5) * 0.05], ro: 0.97 }));
-    b.body([L([-0.07, 0.48, -0.2], [0.07, 0.48, -0.2], 0.1, 0.1, '#2c2f27', { s: [1, 1.1, 0.8] }), L([-0.07, 0.28, -0.2], [0.07, 0.28, -0.2], 0.105, 0.105, '#2c2f27', { s: [1, 1.1, 0.85] }), L([-0.05, 0.27, -0.29], [0.05, 0.27, -0.29], 0.055, 0.055, '#33342a')], { h: 0.024, n: 0.025, nf: 14, k: 0.05, ro: 0.96, mott: ['#16170f', 9, 0.6] }).add(cyl(0.04, 0.04, 0.26, 10), '#3f4442', { p: [0.19, 0.36, -0.21], me: 0.6, ro: 0.55 }).add(caps(0.058, 0.25, 8), '#3b3527', { p: [0, 0.62, -0.21], r: [0, 0, PI / 2], ro: 1 })
-      .add(box(0.014, 0.07, 0.01, 0), TEAL, { p: [0.09, 0.44, -0.284], e: TEAL, ei: 2.4 }).add(cyl(0.004, 0.007, 0.46, 5), blk, { p: [-0.13, 0.75, -0.24], r: [-0.12, 0, 0.05] });
-    b.body([L([-0.1, 0.6, 0.06], [0.1, 0.6, 0.06], 0.05, 0.05, scarf), L([0.12, 0.59, 0.03], [0.1, 0.61, -0.1], 0.045, 0.045, scarf), L([-0.12, 0.59, 0.03], [-0.1, 0.61, -0.1], 0.045, 0.045, scarf), L([-0.1, 0.61, -0.1], [0.1, 0.61, -0.1], 0.045, 0.045, scarf), L([0.05, 0.56, 0.12], [0.08, 0.34, 0.2], 0.045, 0.022, scarf, { s: [1, 1, 0.5] })], { h: 0.02, n: 0.055, nf: 13, k: 0.03, ro: 0.96, mott: ['#260a09', 10, 0.6] });
+    const c = [0, 0.275, 0.0], s = [0.268, 0.375, 0.236], P = (o) => plate({ c, s, ...o });
+    b.add(sph(1, 22, 16), shell2, { p: c, s: [0.246, 0.355, 0.214], ro: 0.9 }).add(cyl(0.150, 0.205, 0.14, 16), shell2, { p: [0, 0.565, -0.005], ro: 0.9 });
+    // breast: four courses that ride over one another like a lobster's tail
+    b.add(P({ a0: -0.66, a1: 0.66, e0: -1.02, e1: -0.60, r: 1.00 }), bone2, HORN).add(P({ a0: -0.78, a1: 0.78, e0: -0.66, e1: -0.20, r: 1.045 }), bone, HORN).add(P({ a0: -0.82, a1: 0.82, e0: -0.26, e1: 0.20, r: 1.085 }), bone, HORN).add(P({ a0: -0.76, a1: 0.76, e0: 0.14, e1: 0.56, r: 1.115 }), bone, HORN).add(P({ a0: -0.70, a1: 0.70, e0: 0.52, e1: 0.92, r: 1.135 }), amber2, GOLD).add(P({ a0: -0.95, a1: 0.95, e0: 0.86, e1: 1.18, r: 1.185 }), amber, GOLD);
+    // carapace: flanks, shoulder yoke, back
+    for (const q of [1, -1]) b.add(P({ a0: q * 0.88, a1: q * 1.86, e0: -1.02, e1: -0.40, r: 1.03 }), shell, PLATE).add(P({ a0: q * 0.90, a1: q * 1.86, e0: -0.36, e1: 0.26, r: 1.06 }), shell, PLATE).add(P({ a0: q * 0.86, a1: q * 1.90, e0: 0.30, e1: 0.98, r: 1.08 }), shell, PLATE)
+      .add(P({ a0: q * 1.93, a1: q * 2.82, e0: -1.02, e1: -0.30, r: 1.05 }), shell, PLATE).add(P({ a0: q * 1.93, a1: q * 2.82, e0: -0.26, e1: 0.40, r: 1.10 }), shell, PLATE).add(P({ a0: q * 1.96, a1: q * 2.82, e0: 0.44, e1: 1.08, r: 1.12 }), shell, PLATE)
+      .add(P({ a0: q * 0.835, a1: q * 0.875, e0: -0.92, e1: 0.92, r: 1.075, nu: 2 }), edge, PLATE);
+    for (let i = 0; i < 5; i++) b.add(P({ a0: PI - 0.27 + i * 0.012, a1: PI + 0.27 - i * 0.012, e0: -0.98 + i * 0.42, e1: -0.60 + i * 0.42, r: 1.12 + i * 0.012, nv: 3 }), i % 2 ? edge : shell, PLATE);
+    // slide jets, spine light, belt, scars
+    for (const q of [1, -1]) b.add(cyl(0.044, 0.056, 0.20, 12), steel, { p: [0.118 * q, 0.330, -0.272], r: [0.16, 0, 0.10 * q], me: 0.8, ro: 0.42 }).add(cyl(0.058, 0.040, 0.06, 12), shell2, { p: [0.128 * q, 0.205, -0.292], r: [0.16, 0, 0.10 * q], me: 0.6, ro: 0.4 }).add(cone(0.046, 0.07, 12), edge, { p: [0.106 * q, 0.462, -0.250], r: [0.16, 0, 0.10 * q], ...PLATE }).add(cyl(0.034, 0.034, 0.008, 10), TEAL, { p: [0.1305 * q, 0.176, -0.297], r: [0.16, 0, 0.10 * q], e: TEAL, ei: 1.2 });
+    b.add(box(0.014, 0.17, 0.012, 0.003), TEAL, { p: [0, 0.345, -0.292], r: [0.05, 0, 0], e: TEAL, ei: 3.0 });
+    b.add(cyl(0.222, 0.218, 0.052, 20), '#22262a', { p: [0, 0.0, 0.0], s: [1.08, 1, 0.94], ro: 0.8 }).add(ext([[-0.058, 0.024], [0, 0.044], [0.058, 0.024], [0.040, -0.034], [0, -0.058], [-0.040, -0.034]], 0.024, 0.010), amber, { p: [0, 0.0, 0.214], ...GOLD });
+    for (const [x, a] of [[0.13, 0.6], [-0.13, -0.6]]) b.add(box(0.085, 0.095, 0.055, 0.014), '#2a2e2f', { p: [x, -0.02, 0.185], r: [0, a, 0], ro: 0.9 });
+    for (const [p, w] of [[[[-0.12, 0.345, 0.246], [-0.03, 0.285, 0.266], [0.07, 0.235, 0.258]], 0.007], [[[0.10, 0.43, 0.214], [0.06, 0.375, 0.240], [0.035, 0.335, 0.250]], 0.006], [[[-0.05, 0.16, 0.238], [0.0, 0.125, 0.236], [0.06, 0.105, 0.226]], 0.005]]) b.add(taper(p, w, w * 0.4, 8, 4), '#241a14', { ro: 1 });
   });
-  const head = mesh((b) => b
-    .body([L([0, 0.13, -0.01], [0, 0.15, -0.02], 0.112, 0.115, '#4d4a3f', { s: [0.92, 1, 1.12] }), L([0, 0.05, 0.05], [0, 0.03, 0.075], 0.07, 0.05, blk), L([0, 0.19, 0.06], [0, 0.18, 0.1], 0.07, 0.05, '#4d4a3f', { s: [1.4, 0.5, 1] })], { h: 0.018, n: 0.006, k: 0.02, ro: 0.55 })
-    .add(box(0.185, 0.052, 0.05, 0.018), '#0b1012', { p: [0, 0.118, 0.105], ro: 0.12, me: 0.3 }).pair(box(0.05, 0.012, 0.01, 0), TEAL, { p: [0.045, 0.118, 0.132], r: [0, 0.18, 0], e: TEAL, ei: 3.2 })
-    .pair(cyl(0.032, 0.036, 0.055, 10), '#3b3e3a', { p: [0.055, 0.015, 0.1], r: [PI / 2 - 0.2, 0, -0.6], me: 0.4 }).pair(cyl(0.04, 0.04, 0.03, 10), blk, { p: [0.112, 0.1, -0.01], r: [0, 0, PI / 2] }).add(box(0.03, 0.03, 0.09, 0.008), blk, { p: [0.1, 0.22, 0.02], me: 0.4 }));
-  const arms = mesh((b) => {
-    for (const [s, el, ha] of [[1, [0.3, 0.27, 0.16], [0.17, 0.3, 0.4]], [-1, [-0.27, 0.25, 0.22], [0.08, 0.27, 0.6]]]) {
-      const sh = [0.235 * s, 0.48, 0]; b.body([L(sh, el, 0.066, 0.05, coat), L(el, ha, 0.052, 0.038, coat), L(ha, [ha[0], ha[1] + 0.01, ha[2] + 0.05], 0.046, 0.04, blk)], { h: 0.022, n: 0.028, nf: 12, k: 0.02, ro: 0.88 });
-      const v = (k) => [0, 1, 2].map((i) => el[i] + (ha[i] - el[i]) * k + (i === 1 ? 0.022 : 0)); b.body([L(v(0.18), v(0.78), 0.05, 0.042, plate, { s: [1, 0.85, 1], ...arm }), L(el, null, 0.052, 0.052, blk)], hard);
-    }
-  });
+  const arms = mesh((b) => { flipper(b, 1, ...ARM_R); flipper(b, -1, ...ARM_L); });
   return {
-    nodes: [{ name: 'hips', p: [0, 0.94, 0] }, { name: 'tails', parent: 'hips', geo: tails }, { name: 'legL', parent: 'hips', p: [-0.095, 0, 0], geo: leg(-1) }, { name: 'legR', parent: 'hips', p: [0.095, 0, 0], geo: leg(1) }, { name: 'torso', p: [0, 0.95, 0], geo: torso }, { name: 'head', parent: 'torso', p: [0, 0.64, 0.02], geo: head }, { name: 'arms', parent: 'torso', geo: arms }, ...GUNS.map((g, i) => ({ name: 'gun' + i, parent: 'arms', p: [0.12, 0.34, 0.42], geo: mesh(g) }))],
+    nodes: [{ name: 'hips', p: [0, 0.80, 0] }, { name: 'tails', parent: 'hips', geo: tails }, { name: 'legL', parent: 'hips', p: [-0.125, 0, 0], geo: leg(-1) }, { name: 'legR', parent: 'hips', p: [0.125, 0, 0], geo: leg(1) }, { name: 'torso', p: [0, 0.84, 0], geo: torso }, { name: 'head', parent: 'torso', p: [0, 0.655, 0.01], geo: mesh(emperorHead) }, { name: 'arms', parent: 'torso', geo: arms }, ...GUNS.map((g, i) => ({ name: 'gun' + i, parent: 'arms', p: [0.12, 0.34, 0.42], geo: mesh(g) }))],
     pose(n, s, t) {
-      const run = Math.min(1, s.speed / 230), sw = sin(s.walk) * 0.8 * run;
-      n.hips.rotation.y = s.legYaw; n.tails.rotation.x = 0.06 + run * 0.34 * Math.max(0, s.fwd) + sin(s.walk * 2) * 0.05 * run + sin(t * 1.7) * 0.02; n.legL.rotation.x = sw + 0.06; n.legR.rotation.x = -sw - 0.04; n.legL.rotation.z = -0.07; n.legR.rotation.z = 0.07;
+      const run = Math.min(1, s.speed / 230), sw = sin(s.walk) * 0.72 * run, k = s.slide || 0, w = sin(s.walk) * 0.075 * run * (1 - k); // a roll in the gait: heavy, never silly
+      n.torso.scale.set(1.13, 1.08, 1.13); n.head.scale.set(1.06, 1.06, 1.06); n.legL.scale.set(1.1, 0.87, 1.1); n.legR.scale.set(1.1, 0.87, 1.1); n.tails.scale.set(1.13, 1, 1.13);
+      n.hips.rotation.y = s.legYaw; n.hips.rotation.z = w; n.tails.rotation.x = 0.02 + run * 0.16 * Math.max(0, s.fwd) + sin(s.walk * 2) * 0.03 * run; n.legL.rotation.x = sw + 0.06; n.legR.rotation.x = -sw - 0.04; n.legL.rotation.z = -0.05; n.legR.rotation.z = 0.05; n.legL.rotation.y = -0.16; n.legR.rotation.y = 0.16;
       n.hips.position.y += Math.abs(cos(s.walk)) * 0.045 * run - 0.02; n.torso.position.y += Math.abs(cos(s.walk)) * 0.045 * run + sin(t * 2.2) * 0.006 - 0.02;
-      n.torso.rotation.set(0.12 + 0.12 * run * s.fwd + (s.dash ? 0.45 : 0) - s.recoil * 0.06, 0.1, -0.09 * run * s.side); n.head.rotation.set(-n.torso.rotation.x * 0.7, -0.1, 0.05);
+      n.torso.rotation.set(0.08 + 0.13 * run * s.fwd - s.recoil * 0.06, 0.1, -0.09 * run * s.side - w * 0.8); n.head.rotation.set(-n.torso.rotation.x * 0.7 + 0.05, -0.1, 0.03 + w * 0.6);
       n.arms.position.z -= s.recoil * 0.1; n.arms.rotation.x = s.reload > 0 ? 0.35 * sin(Math.min(1, s.reload) * PI) : -s.recoil * 0.07;
-      for (let i = 0; i < 8; i++) n['gun' + i].visible = i === s.weapon; n['gun' + s.weapon].rotation.set(-n.torso.rotation.x, -0.1, s.reload > 0 ? sin(s.reload * PI) * 0.7 : 0);
+      if (k > 0) { // the dash: down on the breastplate and away
+        const q = 1 - k; n.torso.position.y = n.torso.position.y * q + 0.31 * k; n.torso.position.z -= 0.30 * k; n.torso.rotation.x += 1.32 * k; n.torso.rotation.z *= q; n.head.rotation.x -= 0.78 * k; n.hips.position.y = n.hips.position.y * q + 0.31 * k; n.hips.position.z -= 0.36 * k; n.hips.rotation.y *= q;
+        n.legL.rotation.x = n.legL.rotation.x * q + 1.46 * k; n.legR.rotation.x = n.legR.rotation.x * q + 1.46 * k; n.legL.rotation.z -= 0.16 * k; n.legR.rotation.z += 0.16 * k; n.tails.rotation.x += 1.2 * k; n.arms.rotation.x -= 0.25 * k;
+      }
+      for (let i = 0; i < 8; i++) n['gun' + i].visible = i === s.weapon; n['gun' + s.weapon].rotation.set(-n.torso.rotation.x * (1 - k) - 1.2 * k, -0.1, s.reload > 0 ? sin(s.reload * PI) * 0.7 : 0);
     },
   };
+}
+// What you see of yourself in first person: both armoured flippers and the gun between them.
+export function eyesDef() {
+  return { nodes: [{ name: 'arms', geo: mesh((b) => { flipper(b, 1, [0.34, 0.26, -0.16], [0.36, 0.16, 0.10], [0.155, 0.27, 0.42]); flipper(b, -1, [-0.34, 0.24, -0.14], [-0.30, 0.13, 0.20], [0.075, 0.245, 0.62]); }) }, ...GUNS.map((g, i) => ({ name: 'gun' + i, parent: 'arms', p: [0.12, 0.34, 0.42], geo: mesh(g) }))], pose(n, s) { for (let i = 0; i < 8; i++) n['gun' + i].visible = i === s.weapon; } };
 }
 
 // ------------------------------------------------------------------ the infected

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/sim.test.js test/marathon.test.js test/ragdoll.test.js",
+    "test": "node --test test/sim.test.js test/front.test.js test/marathon.test.js test/ragdoll.test.js test/entrance.test.js",
     "balance": "node test/balance.mjs"
   },
   "author": "Fabio Votta",

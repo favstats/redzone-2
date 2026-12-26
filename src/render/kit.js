@@ -18,18 +18,20 @@ export const U = {
   uWet: { value: 0.45 },
   uRain: { value: 0 },
   uWind: { value: 1 },
+  uWin: { value: new THREE.Vector2(0, 0.5) }, // centre of the ground's memory: world x, texture u
 };
 
 // Fog is thick and red outside the perimeter and thin inside it. fogNear = density beyond the
 // walls, fogFar = density of the haze over the arena.
 export const FOG_GLSL = /* glsl */ `
 float zoneFog(vec3 wp, float dist, float outer, float haze) {
-  vec2 q = max(abs(wp.xz) - vec2(${(HX + 1).toFixed(2)}, ${(HZ + 0.5).toFixed(2)}), 0.0);
+  vec2 q = max(vec2(-wp.x - ${(HX + 1).toFixed(2)}, abs(wp.z) - ${(HZ + 0.5).toFixed(2)}), 0.0);
   float edge = length(q);
   float o = 1.0 - exp(-pow(edge * outer, 1.25));
   o *= mix(1.0, 0.55, smoothstep(0.0, 16.0, wp.y));
   float h = 1.0 - exp(-dist * haze * exp(-max(wp.y, 0.0) * 0.35));
-  return clamp(1.0 - (1.0 - o) * (1.0 - h), 0.0, 1.0);
+  float along = smoothstep(46.0, 74.0, abs(wp.x - cameraPosition.x)); // the strip itself fades out ahead and behind
+  return clamp(1.0 - (1.0 - o) * (1.0 - h) * (1.0 - along), 0.0, 1.0);
 }`;
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWorld; varying float vFogDist;\n#endif';
 THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
@@ -74,12 +76,12 @@ float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
 `;
 
 // blood: how much dried blood and gore clings to the surface (0..1)
-export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '#9aa4a0' } = {}) {
+export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '#9aa4a0', edge = 0 } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...params });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = U.uTime; Object.assign(sh.uniforms, NU);
     sh.uniforms.uRim = U.uRim;
-    sh.uniforms.uWet = U.uWet; sh.uniforms.uBlood = { value: blood }; sh.uniforms.uWear = { value: wear }; sh.uniforms.uRimC = { value: new THREE.Color(rim) };
+    sh.uniforms.uWet = U.uWet; sh.uniforms.uBlood = { value: blood }; sh.uniforms.uWear = { value: wear }; sh.uniforms.uRimC = { value: new THREE.Color(rim) }; sh.uniforms.uEdge = { value: edge };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aEmit; attribute vec2 aMR;
@@ -96,7 +98,7 @@ export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '
         #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime, uWet, uBlood, uWear; uniform vec3 uRim, uRimC; float gH, gGrime, gScr, gBl;
+        uniform float uTime, uWet, uBlood, uWear, uEdge; uniform vec3 uRim, uRimC; float gH, gGrime, gScr, gBl;
         varying vec3 vEmit; varying vec2 vMR; varying vec3 vObj; varying vec4 vFx; varying vec4 vTint;
         ${FAST_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -116,7 +118,7 @@ export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '
         float fur = step(1.0, vMR.y); float st = 0.0;
         if (fur > 0.5) { vec3 fp = vObj + (g1 - 0.5) * 0.10; st = n3(fp * vec3(95.0, 34.0, 26.0)) * 0.6 + n3(fp * vec3(190.0, 60.0, 48.0)) * 0.4; diffuseColor.rgb *= 0.55 + st * 0.9; }
         gH = fur * st * 0.0055 + (1.0 - fur * 0.85) * (1.0 - 0.75 * min(1.0, vMR.x * 1.6)) * (g1 * 0.030 + g2 * 0.016 + g3 * 0.007) * lum;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45, 0.7, 0.95), vFx.w * 0.6);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.54, 0.74), vFx.w * 0.5);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * (vMR.y - step(1.0, vMR.y)) * mix(1.25, 0.88, gGrime) - gScr * 0.25 - uWet * 0.16, 0.08, 1.0); roughnessFactor = mix(roughnessFactor, 0.34, gBl);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vMR.x * mix(0.35, 1.0, gGrime) * (1.0 - gBl);')
       .replace('#include <normal_fragment_maps>', `{ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(gH) * r1 + dFdy(gH) * r2); normal = normalize(abs(dt) * normal - gr * 0.8); }`)
@@ -127,10 +129,19 @@ export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '
       .replace('#include <opaque_fragment>', `
         float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
         outgoingLight += (uRim * 0.35 + uRimC * 0.42) * rimF * (0.35 + 0.65 * max(0.0, (inverse(mat3(viewMatrix)) * normal).y));
+        // The living carry a thin outline of light in their side's colour; the dead lose it, and their colour.
+        if (uEdge > 0.0) { float live = min(vTint.a, 1.0); outgoingLight += uRimC * uEdge * live * smoothstep(0.30, 0.85, rimF); outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.30, 0.55, 0.15))) * 0.62, outgoingLight, 0.35 + 0.65 * live); }
         outgoingLight += (outgoingLight * 1.5 + vec3(0.20, 0.05, 0.03) * (0.4 + rimF * 2.4)) * vFx.x; // a hit lights the body up but keeps its shape and wounds
         #include <opaque_fragment>`);
   };
   return mat;
+}
+
+// Someone standing behind something solid shows through it as a flat, open-weave shape.
+export function makeGhostMaterial(color) {
+  return new THREE.ShaderMaterial({ depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: true, blending: THREE.NoBlending, fog: false, uniforms: { c: { value: new THREE.Color(color) } },
+    vertexShader: 'attribute vec4 iFx, iTint; varying float vD; void main(){ vD = iTint.a < 0.4 ? 1.0 : iFx.z; vec4 m = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vec4 p = projectionMatrix * m, q = projectionMatrix * (m + vec4(0.0, 0.0, 1.5, 0.0)); gl_Position = vec4(p.xy, q.z / q.w * p.w, p.w); }',
+    fragmentShader: 'uniform vec3 c; varying float vD; void main(){ if (vD > 0.4 || mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 3.0) > 1.5) discard; gl_FragColor = vec4(c, 1.0); }' });
 }
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -265,7 +276,7 @@ export function addLods(geo, on = true) {
 export class Rig {
   static level = 0; // 0 full, 1 gameplay distance, 2 shadows and reflections
   // def.nodes: [{ name, parent?, p?, geo? }]; def.pose(nodes, state, t)
-  constructor(scene, def, capacity, material, { cast = true, lod = true } = {}) {
+  constructor(scene, def, capacity, material, { cast = true, lod = true, ghost = null } = {}) {
     this.def = def;
     this.capacity = capacity;
     this.root = new THREE.Object3D();
@@ -292,7 +303,8 @@ export class Rig {
       m.receiveShadow = true;
       m.count = 0;
       scene.add(m);
-      this.parts.push({ m, o, fx, tint, name: d.name });
+      let gm = null; if (ghost) { gm = new THREE.InstancedMesh(d.geo, ghost, 1); gm.instanceMatrix = m.instanceMatrix; gm.onBeforeRender = () => use(Math.max(1, Rig.level)); gm.frustumCulled = false; gm.renderOrder = 30; gm.count = 0; gm.visible = false; scene.add(gm); }
+      this.parts.push({ m, o, fx, tint, name: d.name, gm });
     }
   }
   begin() { for (const p of this.parts) p.m.count = 0; }
@@ -320,7 +332,7 @@ export class Rig {
   }
   end() {
     for (const p of this.parts) {
-      p.m.visible = p.m.count > 0;
+      p.m.visible = p.m.count > 0; if (p.gm) { p.gm.count = p.m.count; p.gm.visible = p.m.visible; }
       if (p.m.visible) for (const a of [p.m.instanceMatrix, p.fx, p.tint]) { a.clearUpdateRanges(); a.addUpdateRange(0, p.m.count * a.itemSize); a.needsUpdate = true; }
     }
   }

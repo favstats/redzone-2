@@ -173,6 +173,6 @@ export const BOSSES = {
 export const STORY = [
   'The year is 2048. A year ago, Captain Favnon Peng and the last defenders of Sector 7 held the line on the edge of the Red Zone: a wasteland overrun by mutated creatures and rogue AI constructs. The outpost still stands. The Zone has grown over its walls.',
   "Since the AI uprising of 2042, humanity's last strongholds are scattered across the globe. Sector 7 houses critical research data and the last known cure for the neural plague that's spreading through the remaining population. Its neural enhancement program gave you something else worth fighting for: AI-bonded animal companions, and they came back for you.",
-  'Your mission: hold the perimeter at all costs. The enemy waves are endless, but you must survive. Use every weapon, every strategy, every ally at your disposal. The fate of humanity depends on your survival.',
+  'Your mission: hold the perimeter at all costs, and push it outward, zone by zone. Hold a zone and a beacon comes down to keep it. The enemy waves are endless, and everything out there falls from the sky: red marks are theirs, teal marks are yours. Use every weapon, every strategy, every ally at your disposal. The fate of humanity depends on your survival.',
   "The Red Zone doesn't forgive. The Red Zone doesn't forget. The Red Zone is coming back for you.",
 ];

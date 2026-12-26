@@ -87,24 +87,25 @@ export class Streaks {
 }
 
 // ------------------------------------------------------------------ marks lying on the ground
-export const G = { SHADOW: 0, RING: 1, WARN: 2, HEAL: 3, LAVA: 4, ICE: 5, WIND: 6, RANGE: 7, GLOW: 8, RETICLE: 9 };
+export const G = { SHADOW: 0, RING: 1, WARN: 2, HEAL: 3, LAVA: 4, ICE: 5, WIND: 6, RANGE: 7, GLOW: 8, RETICLE: 9, HOLD: 10 };
 export class GroundFx {
   constructor(scene, cap = 420) {
     this.cap = cap; this.n = 0; const g = (this.g = quad());
     this.aP = inst(g, 'iP', 4, cap); this.aC = inst(g, 'iC', 4, cap); this.aK = inst(g, 'iK', 4, cap);
     const m = new THREE.ShaderMaterial({ ...PREMUL, uniforms: { uTime: U.uTime }, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      vertexShader: `attribute vec4 iP, iC, iK; varying vec2 vUv; varying vec4 vC, vK; varying vec2 vW; void main(){ vUv = position.xy * 2.0; vC = iC; vK = iK; float c = cos(iP.w), s = sin(iP.w); vec2 q = mat2(c, s, -s, c) * vUv; vec3 w = vec3(iP.x + q.x * iP.z, 0.025 + iK.x * 0.001, iP.y + q.y * iP.z * iK.w); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
+      vertexShader: `attribute vec4 iP, iC, iK; varying vec2 vUv; varying vec4 vC, vK; varying vec2 vW; void main(){ vUv = position.xy * 2.0; vC = iC; vK = iK; float c = cos(iP.w), s = sin(iP.w); vec2 q = mat2(c, s, -s, c) * vUv; vec3 w = vec3(iP.x + q.x * iP.z, 0.025 + iK.x * 0.001, iP.y + q.y * iP.z * (iK.x > 9.5 ? 1.0 : iK.w)); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
       fragmentShader: /* glsl */ `varying vec2 vUv; varying vec4 vC, vK; varying vec2 vW; uniform float uTime; ${NOISE_GLSL}
         void main(){ float r = length(vUv), k = vK.x, t = vK.y; if (r > 1.0) discard; float ang = atan(vUv.y, vUv.x); vec3 c = vC.rgb; float a = 0.0, solid = 0.0;
           if (k < 0.5) { a = pow(1.0 - smoothstep(0.0, 1.0, r), 1.5); gl_FragColor = vec4(0.0, 0.0, 0.0, a * vC.a); return; }
           else if (k < 1.5) { float n = fbm(vW * 2.6 + vK.z), q = r + (n - 0.5) * 0.09; float edge = smoothstep(0.86, 0.93, q) * (1.0 - smoothstep(0.945, 0.965, q)); float wake = smoothstep(0.35, 0.92, q) * (1.0 - smoothstep(0.92, 0.97, q)) * smoothstep(0.42, 0.75, n); a = (edge * 0.75 + wake * 0.4) * (1.0 - t) * (1.0 - t); }
           else if (k < 2.5) { float ring = smoothstep(0.93, 0.955, r) * (1.0 - smoothstep(0.985, 1.0, r)); float fill = 1.0 - smoothstep(t - 0.02, t, r); float st = step(0.5, fract((vUv.x + vUv.y) * 5.0 - uTime * 0.6)); a = ring + fill * 0.4 + 0.08 + st * 0.1; solid = 0.25; }
           else if (k < 3.5) { float ring = smoothstep(0.94, 0.965, r) * (1.0 - smoothstep(0.985, 1.0, r)); float p = fract(uTime * 0.45); float wave = smoothstep(p - 0.12, p, r) * (1.0 - smoothstep(p, p + 0.01, r)) * (1.0 - p); vec2 g = abs(fract(vUv * 4.0) - 0.5); float cr = step(max(min(g.x, g.y), 0.0), 0.05) * step(max(g.x, g.y), 0.17); a = ring * 0.9 + wave * 0.5 + cr * 0.3 * (1.0 - r) + 0.05; }
-          else if (k < 4.5) { float n = fbm(vW * 1.6 + vec2(uTime * 0.12, uTime * 0.07)); float n2 = fbm(vW * 3.4 - uTime * 0.1 + n * 2.0); float edge = r + (n2 - 0.5) * 0.35; float m = 1.0 - smoothstep(0.78, 0.86, edge); float crust = smoothstep(0.42, 0.56, n2); vec3 hot = mix(vec3(4.4, 1.5, 0.22), vec3(1.7, 0.22, 0.03), n); c = mix(hot, vec3(0.05, 0.025, 0.02), crust); c += vec3(2.6, 0.6, 0.1) * (1.0 - smoothstep(0.0, 0.08, abs(edge - 0.82))); gl_FragColor = vec4(c * m * vC.a, m * vC.a * 0.96); return; }
+          else if (k < 4.5) { float n = fbm(vW * 1.6 + vec2(uTime * 0.12, uTime * 0.07)); float n2 = fbm(vW * 3.4 - uTime * 0.1 + n * 2.0); float edge = r + (n2 - 0.5) * 0.35; float m = 1.0 - smoothstep(0.78, 0.86, edge); float crust = smoothstep(0.42, 0.56, n2); vec3 hot = 0.5 * mix(vec3(4.4, 1.5, 0.22), vec3(1.7, 0.22, 0.03), n); c = mix(hot, vec3(0.05, 0.025, 0.02), crust); c += vec3(2.6, 0.6, 0.1) * (1.0 - smoothstep(0.0, 0.08, abs(edge - 0.82))); gl_FragColor = vec4(c * m * vC.a, m * vC.a * 0.96); return; }
           else if (k < 5.5) { float n = fbm(vW * 1.3), e = r + (fbm(vW * 4.0) - 0.5) * 0.3; float m = 1.0 - smoothstep(0.8, 0.88, e); float cr = 1.0 - smoothstep(0.0, 0.035, abs(fbm(vW * 2.1 + 5.0) - 0.5)); float cr2 = 1.0 - smoothstep(0.0, 0.03, abs(fbm(vW * 4.3 + 25.0) - 0.48)); c = mix(vec3(0.030, 0.050, 0.062), vec3(0.12, 0.17, 0.195), n * n * 1.6) + (cr * 0.20 + cr2 * 0.09) * vec3(0.8, 0.95, 1.0) + vec3(0.16, 0.21, 0.23) * smoothstep(0.60, 0.84, e) * vnoise(vW * 22.0); gl_FragColor = vec4(c * m * vC.a, m * vC.a * 0.86); return; }
           else if (k < 6.5) { float sw = sin(ang * 3.0 + r * 9.0 - uTime * 7.0) * 0.5 + 0.5; float n = fbm(vec2(ang * 2.0 + r * 4.0 - uTime * 2.4, r * 5.0)); a = smoothstep(0.35, 0.9, sw * n * 1.9) * (1.0 - smoothstep(0.75, 1.0, r)) * smoothstep(0.05, 0.3, r) * 0.7 + smoothstep(0.95, 0.97, r) * (1.0 - smoothstep(0.985, 1.0, r)) * 0.5; solid = 0.25; }
           else if (k < 7.5) { float d = step(0.5, fract(ang * 9.549 + uTime * 0.3)); a = smoothstep(0.975, 0.985, r) * (1.0 - smoothstep(0.993, 1.0, r)) * d + 0.02; }
           else if (k < 8.5) { a = pow(1.0 - r, 2.0); }
+          else if (k > 9.5) { float w = 0.05 / max(vK.w, 0.01), ring = smoothstep(0.985 - w, 0.99 - w * 0.6, r) * (1.0 - smoothstep(0.99, 1.0, r)); float arc = step(ang / 6.28318 + 0.5, t); float tick = step(0.80, fract(ang * 5.72958)); a = ring * mix(0.20 + tick * 0.25, 1.0, arc) + (1.0 - smoothstep(t - 0.01, t, r)) * 0.05 * step(0.001, t) + pow(r, 6.0) * 0.07; }
           else { float ring = smoothstep(0.80, 0.86, r) * (1.0 - smoothstep(0.93, 1.0, r)); float gap = step(0.30, abs(fract(ang / 1.5708 + 0.5) - 0.5)); float w = step(ang / 6.28318 + 0.5, t); a = ring * mix(0.25, 1.0, max(w, 0.0)) * mix(1.0, gap, vK.z); }
           a *= vC.a; gl_FragColor = vec4(c * a, a * solid); }` });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; scene.add(this.mesh);
@@ -112,7 +113,7 @@ export class GroundFx {
   begin() { this.n = 0; }
   add(kind, x, z, r, c, a, t = 0, { rot = 0, extra = 0, squash = 1 } = {}) {
     if (this.n >= this.cap) return; const o = this.n++ * 4, P = this.aP.array, C = this.aC.array, K = this.aK.array;
-    P[o] = x; P[o + 1] = z; P[o + 2] = r; P[o + 3] = rot; C[o] = c[0]; C[o + 1] = c[1]; C[o + 2] = c[2]; C[o + 3] = a; K[o] = kind; K[o + 1] = t; K[o + 2] = extra; K[o + 3] = squash;
+    P[o] = x; P[o + 1] = z; P[o + 2] = r; P[o + 3] = rot; C[o] = c[0]; C[o + 1] = c[1]; C[o + 2] = c[2]; C[o + 3] = a; K[o] = kind; K[o + 1] = t; K[o + 2] = extra; K[o + 3] = kind === 10 ? Math.max(1, r * 0.6) : squash;
   }
   end() { flush(this.g, [this.aP, this.aC, this.aK], this.n); }
 }
@@ -121,8 +122,8 @@ export class GroundFx {
 export class Decals {
   constructor(renderer, density = 30) {
     this.r = renderer;
-    this.rt = new THREE.WebGLRenderTarget(Math.round(PX * density), Math.round(PZ * density), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter });
-    this.cap = 256; this.n = 0; this.fadeT = 0;
+    this.rt = new THREE.WebGLRenderTarget(Math.round(PX * density), Math.round(PZ * density), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
+    this.cap = 320; this.n = 0; this.fadeT = 0;
     this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-PX / 2, PX / 2, PZ / 2, -PZ / 2, -1, 1);
     const g = (this.g = quad()); this.aS = inst(g, 'iS', 4, this.cap); this.aC = inst(g, 'iC', 4, this.cap); this.aK = inst(g, 'iK', 4, this.cap);
     const m = new THREE.ShaderMaterial({ ...PREMUL, depthTest: false,
@@ -134,13 +135,16 @@ export class Decals {
           else { a = 1.0 - smoothstep(0.55, 1.0, r); }
           a *= vC.a; gl_FragColor = vec4(c * a, a); }` });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
-    this.fade = new THREE.Mesh(new THREE.PlaneGeometry(PX, PZ), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.035, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor })); this.fade.renderOrder = -1; this.scene.add(this.fade);
+    this.fade = new THREE.Mesh(new THREE.PlaneGeometry(PX, PZ), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.075, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor })); this.fade.renderOrder = -1; this.scene.add(this.fade);
     this.clear();
   }
   clear() { const o = this.r.getRenderTarget(), a = this.r.getClearAlpha(), c = this.r.getClearColor(new THREE.Color()); this.r.setRenderTarget(this.rt); this.r.setClearColor(0, 0); this.r.clear(); this.r.setClearColor(c, a); this.r.setRenderTarget(o); this.n = 0; }
-  add(x, z, size, c, a, kind = 0, rot = Math.random() * 6.28, stretch = 1) {
+  // The texture is a loop: x wraps, and whatever scrolls out of the window is wiped before it comes round.
+  add(x, z, size, c, a, kind = 0, rot = Math.random() * 6.28, stretch = 1) { if (Math.abs(x - U.uWin.value.x) > PX / 2 - 1) return; x -= PX * Math.floor(x / PX + 0.5); const seed = Math.random(); this.put(x, z, size, c, a, kind, rot, stretch, seed); const e = size * 1.5 * stretch; if (Math.abs(x) + e > PX / 2) this.put(x - Math.sign(x) * PX, z, size, c, a, kind, rot, stretch, seed); }
+  wipe(u0, u1) { const w = this.rt.width, r = this.r, o = r.getRenderTarget(), al = r.getClearAlpha(), cl = r.getClearColor(new THREE.Color()); this.rt.scissorTest = true; this.rt.scissor.set(Math.floor(u0 * w), 0, Math.ceil((u1 - u0) * w) + 1, this.rt.height); r.setRenderTarget(this.rt); r.setClearColor(0, 0); r.clear(); r.setClearColor(cl, al); this.rt.scissorTest = false; r.setRenderTarget(o); }
+  put(x, z, size, c, a, kind, rot, stretch, seed) {
     if (this.n >= this.cap) return; const o = this.n++ * 4, S = this.aS.array, C = this.aC.array, K = this.aK.array;
-    S[o] = x; S[o + 1] = z; S[o + 2] = size; S[o + 3] = rot; C[o] = c[0]; C[o + 1] = c[1]; C[o + 2] = c[2]; C[o + 3] = a; K[o] = kind; K[o + 1] = Math.random(); K[o + 2] = stretch;
+    S[o] = x; S[o + 1] = z; S[o + 2] = size; S[o + 3] = rot; C[o] = c[0]; C[o + 1] = c[1]; C[o + 2] = c[2]; C[o + 3] = a; K[o] = kind; K[o + 1] = seed; K[o + 2] = stretch;
   }
   update(dt) {
     this.fadeT += dt; const fade = this.fadeT > 2; if (!this.n && !fade) return; if (fade) this.fadeT = 0;
@@ -199,7 +203,7 @@ export class Atmosphere {
     mote.frustumCulled = false; mote.renderOrder = 19; scene.add(mote);
     this.mist = [0.6, 1.9].map((y, i) => { const p = new THREE.PlaneGeometry(HX * 2 + 40, HZ * 2 + 34); p.rotateX(-Math.PI / 2); const m = new THREE.Mesh(p, new THREE.ShaderMaterial({ ...PREMUL, uniforms: { ...this.u, k: { value: i } },
       vertexShader: 'varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 vP; uniform float uTime, uMist, k; uniform vec3 uMistC; ${NOISE_GLSL} void main(){ vec2 e = max(abs(vP.xz) - vec2(${HX.toFixed(1)}, ${HZ.toFixed(1)}), 0.0); float edge = smoothstep(-2.0, 4.0, max(abs(vP.x) - ${HX.toFixed(1)}, abs(vP.z) - ${HZ.toFixed(1)})) * (1.0 - smoothstep(6.0, 14.0, length(e))); if (uMist * 0.42 + edge * 0.34 < 0.004) discard; vec2 q = vP.xz * 0.11 + vec2(uTime * 0.035 * (1.0 + k * 0.4), k * 13.0 + uTime * 0.01); float n = vnoise(q) * 0.55 + vnoise(q * 2.3 + 4.0) * 0.28 + vnoise(q * 5.1) * 0.14; float a = smoothstep(0.36, 0.78, n) * (uMist * 0.42 + edge * 0.34); gl_FragColor = vec4(uMistC * a, a); }` })); m.position.y = y; m.renderOrder = 6 + i; scene.add(m); return m; });
+      fragmentShader: `varying vec3 vP; uniform float uTime, uMist, k; uniform vec3 uMistC; ${NOISE_GLSL} void main(){ float ez = abs(vP.z) - ${HZ.toFixed(1)}; float edge = smoothstep(-2.0, 4.0, ez) * (1.0 - smoothstep(6.0, 14.0, ez)); if (uMist * 0.42 + edge * 0.34 < 0.004) discard; vec2 q = vP.xz * 0.11 + vec2(uTime * 0.035 * (1.0 + k * 0.4), k * 13.0 + uTime * 0.01); float n = vnoise(q) * 0.55 + vnoise(q * 2.3 + 4.0) * 0.28 + vnoise(q * 5.1) * 0.14; float a = smoothstep(0.36, 0.78, n) * (uMist * 0.42 + edge * 0.34); gl_FragColor = vec4(uMistC * a, a); }` })); m.position.y = y; m.renderOrder = 6 + i; scene.add(m); return m; });
     this.meshes = [rain, mote, ...this.mist];
   }
 }

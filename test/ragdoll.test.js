@@ -15,10 +15,12 @@ function rig() {
 const place = (r, x, z) => { r.root.position.set(x, 0, z); r.root.updateMatrixWorld(true); };
 const gap = (d) => Math.max(0, ...d.bodies.filter((b) => b.a && !b.loose).map((b) => { const p = b.par.rot(b.a[0], b.a[1], b.a[2], [0, 0, 0]), q = b.rot(b.a[3], b.a[4], b.a[5], [0, 0, 0]); return Math.hypot(b.par.x + p[0] - b.x - q[0], b.par.y + p[1] - b.y - q[1], b.par.z + p[2] - b.z - q[2]); }));
 
-test('a body falls, stays in one piece, rests on the ground and goes to sleep', () => {
-  const w = new Ragdolls(30), r = rig(); place(r, 0, 0); const d = w.spawn(r, { ang: 0.4, pow: 1.4, tear: 0, col: [1, 0, 0] }); let worst = 0;
-  for (let i = 0; i < 600; i++) { w.step(1 / 60); worst = Math.max(worst, gap(d)); for (const b of d.bodies) assert.ok(Number.isFinite(b.x + b.y + b.z + b.qw)); }
-  assert.ok(worst < 0.06, `joints came apart by ${worst}`); assert.ok(d.sleep, 'never settled'); assert.ok(d.main.y > 0 && d.main.y < 0.6, `rests at ${d.main.y}`);
+test('bodies fall, stay in one piece, rest on the ground and go to sleep', () => {
+  for (let k = 0; k < 60; k++) { // every fall is different, so judge many: how far a joint opens, and for how long
+    const w = new Ragdolls(30), r = rig(); place(r, 0, 0); const d = w.spawn(r, { ang: 0.4, pow: 1.4, tear: 0, col: [1, 0, 0] }); let worst = 0, open = 0;
+    for (let i = 0; i < 600; i++) { w.step(1 / 60); const g = gap(d); worst = Math.max(worst, g); if (g > 0.05) open++; for (const b of d.bodies) assert.ok(Number.isFinite(b.x + b.y + b.z + b.qw)); }
+    assert.ok(worst < 0.1, `joints came apart by ${worst}`); assert.ok(open <= 6, `open for ${open} frames`); assert.ok(d.sleep, 'never settled'); assert.ok(d.main.y > 0 && d.main.y < 0.6, `rests at ${d.main.y}`);
+  }
 });
 test('past the limit only the oldest bodies go, never the whole field', () => {
   const w = new Ragdolls(12), r = rig(); for (let i = 0; i < 40; i++) { place(r, (i % 8) * 2, (i >> 3) * 2); w.spawn(r, { pow: 0.6, id: i }); w.step(1 / 60); } const last = w.list[w.list.length - 1];

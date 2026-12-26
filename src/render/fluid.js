@@ -8,10 +8,13 @@ import { PX, PZ } from './world.js';
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const F = (v) => v.toFixed(4);
 const pass = (uniforms, fs, extra = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false, blending: THREE.NoBlending, ...extra });
-const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(Math.round(w), Math.round(h), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...o });
+const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(Math.round(w), Math.round(h), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, ...o });
 class Pair { constructor(w, h, o) { this.a = target(w, h, o); this.b = target(w, h, o); } get t() { return this.a.texture; } flip() { [this.a, this.b] = [this.b, this.a]; } dispose() { this.a.dispose(); this.b.dispose(); } }
 const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation };
 const SIZE = `const vec2 SZ = vec2(${F(PX)}, ${F(PZ)});`;
+// The grids are loops in x. off(u) is how far a column lies from the centre of the window, in world units.
+const LOOP = 'uniform vec2 uWin; float off(float u){ return (fract(u - uWin.y + 0.5) - 0.5) * SZ.x; }';
+const wrapX = (x) => x - PX * Math.floor(x / PX + 0.5);
 
 // Soft capsules stamped into a grid: a body is a dot, a bullet is a line, a blast is a radial dot.
 class Stamps {
@@ -28,7 +31,8 @@ class Stamps {
       fragmentShader: `varying vec2 vP; varying vec4 vA, vB, vC; ${mode === 'film' ? NOISE_GLSL : ''} void main(){ vec2 pa = vP - vA.xy, ba = vA.zw - vA.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0); float d = length(pa - ba * h) / vB.x; if (d > 1.0) discard; float w = exp(-d * d * 3.6) * (1.0 - smoothstep(0.75, 1.0, d)); ${body} }` });
     this.mesh = new THREE.Mesh(g, this.m); this.mesh.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.mesh);
   }
-  add(ax, az, bx, bz, r, c, radial = 0) {
+  add(ax, az, bx, bz, r, c, radial = 0) { if (Math.abs((ax + bx) / 2 - U.uWin.value.x) > PX / 2 - 1) return; const m = (ax + bx) / 2, w = wrapX(m), k = w - m, e = Math.abs(bx - ax) / 2 + r; this.put(ax + k, az, bx + k, bz, r, c, radial); if (Math.abs(w) + e > PX / 2) { const q = k - Math.sign(w) * PX; this.put(ax + q, az, bx + q, bz, r, c, radial); } }
+  put(ax, az, bx, bz, r, c, radial) {
     if (this.n >= this.cap) return; const o = this.n++ * 4, A = this.A.array, B = this.B.array, C = this.C.array;
     A[o] = ax; A[o + 1] = az; A[o + 2] = bx; A[o + 3] = bz; B[o] = r; B[o + 1] = radial; B[o + 2] = Math.random() * 40; C[o] = c[0]; C[o + 1] = c[1]; C[o + 2] = c[2]; C[o + 3] = c[3];
   }
@@ -49,9 +53,9 @@ export class Fluid {
     this.vel = new Pair(w, h); this.pre = new Pair(w, h, { format: THREE.RedFormat }); this.div = target(w, h, { format: THREE.RedFormat }); this.curl = target(w, h, { format: THREE.RedFormat }); this.dye = new Pair(W, H); this.film = new Pair(PX * film, PZ * film); this.lit = target(w, h);
     this.quad = new FullScreenQuad(null); this.cam = new THREE.Camera(); this.sv = new Stamps(420, 'vel'); this.sd = new Stamps(520, 'dye'); this.sb = new Stamps(260, 'film');
     const px = { value: new THREE.Vector2(1 / w, 1 / h) }, pd = { value: new THREE.Vector2(1 / W, 1 / H) }, cell = 1 / grid; this.t = 0; this.wind = new THREE.Vector2(0.35, 0.1);
-    this.u = { t: { value: null }, tV: { value: null }, tP: { value: null }, tC: { value: null }, tD: { value: null }, px, pd, dt: { value: 0 }, uTime: { value: 0 }, wind: { value: this.wind }, uFill: { value: 0.1 }, uRain: U.uRain, tB: { value: null }, pf: { value: new THREE.Vector2(1 / Math.round(PX * film), 1 / Math.round(PZ * film)) }, uBase: { value: new THREE.Color() } };
-    const G = `varying vec2 vUv; uniform sampler2D t, tV, tP, tC, tD, tB; uniform vec2 px, pd, pf, wind; uniform float dt, uTime, uFill, uRain; ${SIZE}`, mk = (fs) => pass(this.u, G + fs);
-    this.mVel = mk('void main(){ vec2 v = texture2D(tV, vUv).xy; vec4 q = texture2D(tV, vUv - v * dt / SZ); vec2 e = min(vUv, 1.0 - vUv) * SZ; float wall = smoothstep(0.0, 0.8, min(e.x, e.y)); gl_FragColor = vec4(q.xy * exp(-dt * 0.75) * wall, q.z * exp(-dt * 14.0), 1.0); }');
+    this.u = { t: { value: null }, tV: { value: null }, tP: { value: null }, tC: { value: null }, tD: { value: null }, px, pd, dt: { value: 0 }, uTime: { value: 0 }, wind: { value: this.wind }, uFill: { value: 0.1 }, uRain: U.uRain, tB: { value: null }, tB2: { value: null }, uB1: { value: new THREE.Vector2(0, 1) }, uB2: { value: new THREE.Vector2(0, 1) }, uWin: U.uWin, pf: { value: new THREE.Vector2(1 / Math.round(PX * film), 1 / Math.round(PZ * film)) }, uBase: { value: new THREE.Color() } };
+    const G = `varying vec2 vUv; uniform sampler2D t, tV, tP, tC, tD, tB; uniform vec2 px, pd, pf, wind; uniform float dt, uTime, uFill, uRain; ${SIZE} ${LOOP}`, mk = (fs) => pass(this.u, G + fs);
+    this.mVel = mk('void main(){ vec2 v = texture2D(tV, vUv).xy; vec4 q = texture2D(tV, vUv - v * dt / SZ); vec2 e = vec2(SZ.x * 0.5 - abs(off(vUv.x)), min(vUv.y, 1.0 - vUv.y) * SZ.y); float wall = smoothstep(0.0, 0.8, min(e.x, e.y)); gl_FragColor = vec4(q.xy * exp(-dt * 0.75) * wall, q.z * exp(-dt * 14.0), 1.0); }');
     this.mCurl = mk('void main(){ gl_FragColor = vec4(texture2D(tV, vUv + vec2(px.x, 0.0)).y - texture2D(tV, vUv - vec2(px.x, 0.0)).y - texture2D(tV, vUv + vec2(0.0, px.y)).x + texture2D(tV, vUv - vec2(0.0, px.y)).x); }');
     this.mForce = mk(`void main(){ vec4 v = texture2D(tV, vUv); float c = texture2D(tC, vUv).r; vec2 g = vec2(abs(texture2D(tC, vUv + vec2(px.x, 0.0)).r) - abs(texture2D(tC, vUv - vec2(px.x, 0.0)).r), abs(texture2D(tC, vUv + vec2(0.0, px.y)).r) - abs(texture2D(tC, vUv - vec2(0.0, px.y)).r)); float l = length(g); g = l > 0.0001 ? g / l : vec2(0.0); v.xy += vec2(g.y, -g.x) * c * dt * 9.0; float hot = texture2D(tD, vUv).b; v.xy += vec2(sin(vUv.y * 190.0 + uTime * 9.0), cos(vUv.x * 230.0 - uTime * 8.0)) * hot * dt * 9.0; gl_FragColor = vec4(clamp(v.xy, -26.0, 26.0), v.zw); }`);
     this.mDiv = mk(`void main(){ float d = (texture2D(tV, vUv + vec2(px.x, 0.0)).x - texture2D(tV, vUv - vec2(px.x, 0.0)).x + texture2D(tV, vUv + vec2(0.0, px.y)).y - texture2D(tV, vUv - vec2(0.0, px.y)).y) * ${F(0.5 / cell)}; gl_FragColor = vec4(d - texture2D(tV, vUv).z); }`);
@@ -60,18 +64,25 @@ export class Fluid {
     // red: how much fog is left here (1 = undisturbed), green: soot, blue: heat
     this.mDye = mk('void main(){ vec2 v = texture2D(tV, vUv).xy + wind; vec4 d = texture2D(tD, vUv - v * dt / SZ); d.r += (1.0 - d.r) * (1.0 - exp(-dt * uFill)); d.g *= exp(-dt * 0.42); d.b *= exp(-dt * 2.6); gl_FragColor = d; }');
     // Blood: slides toward low ground, faster in rain; clouds out in standing water; slowly dries.
-    this.mFilm = mk(`float hgt(vec2 u){ vec2 p = (u - 0.5) * SZ; return texture2D(tB, vec2(p.x / 84.0 + 0.5, 0.5 - p.y / 64.0)).z; }
+    this.mFilm = mk(`uniform sampler2D tB2; uniform vec2 uB1, uB2; float hgt(vec2 u){ float x = uWin.x + off(u.x), y = 0.5 - (u.y - 0.5) * SZ.y / 52.0; vec2 a = vec2((x - uB1.x) / uB1.y, y); return a.x > 0.0 && a.x < 1.0 ? textureLod(tB, a, 0.0).z : textureLod(tB2, vec2((x - uB2.x) / uB2.y, y), 0.0).z; }
       void main(){ vec2 e = vec2(0.32) / SZ; float h = hgt(vUv); vec2 g = vec2(hgt(vUv + vec2(e.x, 0.0)) - hgt(vUv - vec2(e.x, 0.0)), hgt(vUv + vec2(0.0, e.y)) - hgt(vUv - vec2(0.0, e.y))); vec4 c = texture2D(t, vUv); float pud = smoothstep(0.52, 0.60, h);
         vec2 v = g * 7.0 * smoothstep(0.15, 0.7, c.a + 0.15) * (0.10 + uRain * 1.3) * (1.0 - pud * 0.8); v += texture2D(tV, vUv).xy * 0.05 * pud; vec4 q = texture2D(t, vUv - v * dt / SZ);
         vec4 b = (texture2D(t, vUv + vec2(pf.x, 0.0)) + texture2D(t, vUv - vec2(pf.x, 0.0)) + texture2D(t, vUv + vec2(0.0, pf.y)) + texture2D(t, vUv - vec2(0.0, pf.y))) * 0.25; q = mix(q, b, clamp(dt * (0.12 + pud * 5.0), 0.0, 0.6)); q *= exp(-dt * (0.010 + uRain * 0.022 + pud * 0.03)); gl_FragColor = q; }`);
     this.L = Array.from({ length: 8 }, () => new THREE.Vector4()); this.LC = Array.from({ length: 8 }, () => new THREE.Vector4()); this.FL = Array.from({ length: 4 }, () => new THREE.Vector4());
-    this.lu = { px, tD: this.u.tD, uL: { value: this.L }, uLC: { value: this.LC }, uF: { value: this.FL }, uFC: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() } };
-    this.mLit = pass(this.lu, `varying vec2 vUv; uniform sampler2D tD; uniform vec4 uL[8], uLC[8], uF[4]; uniform vec3 uFC, uAmb; ${SIZE} void main(){ vec2 p = (vUv - 0.5) * SZ; vec3 c = uAmb; for (int i = 0; i < 8; i++) { if (uLC[i].w <= 0.0) continue; vec3 d = vec3(uL[i].xy - p, uL[i].z - 0.7); float q = dot(d, d), k = 1.0 - smoothstep(0.0, uL[i].w * uL[i].w, q); c += uLC[i].rgb * k * k / (0.9 + q); } for (int i = 0; i < 4; i++) { vec2 d = (p - uF[i].xy); float along = dot(d, uF[i].zw), side = abs(dot(d, vec2(-uF[i].w, uF[i].z))); c += uFC * smoothstep(1.0, 0.25, side / (1.2 + along * 0.36)) * smoothstep(0.0, 3.0, along) * exp(-along * 0.085); } float hot = texture2D(tD, vUv).b; c += vec3(3.4, 0.95, 0.20) * hot; gl_FragColor = vec4(c, 1.0); }`);
+    this.lu = { px, tD: this.u.tD, uL: { value: this.L }, uLC: { value: this.LC }, uF: { value: this.FL }, uFC: { value: new THREE.Color() }, uFW: { value: new THREE.Vector4() }, uAmb: { value: new THREE.Color() }, uWin: U.uWin };
+    this.mLit = pass(this.lu, `varying vec2 vUv; uniform sampler2D tD; uniform vec4 uL[8], uLC[8], uF[4]; uniform vec3 uFC, uAmb; uniform vec4 uFW; ${SIZE} ${LOOP} void main(){ vec2 p = vec2(uWin.x + off(vUv.x), (vUv.y - 0.5) * SZ.y); vec3 c = uAmb; for (int i = 0; i < 8; i++) { if (uLC[i].w <= 0.0) continue; vec3 d = vec3(uL[i].xy - p, uL[i].z - 0.7); float q = dot(d, d), k = 1.0 - smoothstep(0.0, uL[i].w * uL[i].w, q); c += uLC[i].rgb * k * k / (0.9 + q); } for (int i = 0; i < 4; i++) { vec2 d = (p - uF[i].xy); float along = dot(d, uF[i].zw), side = abs(dot(d, vec2(-uF[i].w, uF[i].z))); c += uFC * uFW[i] * smoothstep(1.0, 0.25, side / (1.2 + along * 0.36)) * smoothstep(0.0, 3.0, along) * exp(-along * 0.085); } float hot = texture2D(tD, vUv).b; c += vec3(3.4, 0.95, 0.20) * hot; gl_FragColor = vec4(c, 1.0); }`);
     for (const rt of [this.vel, this.pre, this.dye, this.film]) for (const q of [rt.a, rt.b]) this.clearTo(q, rt === this.dye ? 0xff0000 : 0, 0);
     this.noise = noiseBlock(); this.on = true;
   }
   clearTo(rt, c, a) { const r = this.r, o = r.getRenderTarget(), oa = r.getClearAlpha(), oc = r.getClearColor(new THREE.Color()); r.setRenderTarget(rt); r.setClearColor(new THREE.Color().setRGB((c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255), a); r.clear(); r.setClearColor(oc, oa); r.setRenderTarget(o); }
   reset() { for (const q of [this.film.a, this.film.b, this.vel.a, this.vel.b]) this.clearTo(q, 0, 0); for (const q of [this.dye.a, this.dye.b]) this.clearTo(q, 0xff0000, 0); this.sv.n = this.sd.n = this.sb.n = 0; }
+
+  // The window follows the camera. Columns that come into it start clean.
+  scroll(ranges) {
+    const r = this.r, o = r.getRenderTarget(), al = r.getClearAlpha(), cl = r.getClearColor(new THREE.Color());
+    for (const [p, c] of [[this.vel, 0], [this.pre, 0], [this.dye, 0xff0000], [this.film, 0]]) for (const t of [p.a, p.b]) for (const [u0, u1] of ranges) { t.scissorTest = true; t.scissor.set(Math.floor(u0 * t.width), 0, Math.ceil((u1 - u0) * t.width) + 1, t.height); r.setRenderTarget(t); r.setClearColor(new THREE.Color().setRGB((c >> 16) / 255, 0, 0), 0); r.clear(); t.scissorTest = false; }
+    r.setClearColor(cl, al); r.setRenderTarget(o);
+  }
 
   // ---------------------------------------------------------------- what the world does to it
   push(ax, az, bx, bz, r, vx, vz, k) { this.sv.add(ax, az, bx, bz, r, [vx, vz, 0, k]); }
@@ -100,19 +111,19 @@ export class Volume {
   constructor(fluid, steps = 11) {
     this.fl = fluid; this.u = {
       tDepth: { value: null }, tDye: { value: null }, tLit: { value: null }, tVel: { value: null }, tN: { value: fluid.noise }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uTime: U.uTime, uFog: { value: 0.1 }, uFogC: { value: new THREE.Color() },
-      uTorchP: { value: new THREE.Vector3() }, uTorchD: { value: new THREE.Vector3(1, 0, 0) }, uTorchC: { value: new THREE.Color(0, 0, 0) }, uTorchM: { value: new THREE.Matrix4() }, tShadow: { value: null }, uCone: { value: new THREE.Vector2(0.9, 0.95) }, uSh: { value: 0 }, uWind: { value: fluid.wind }, uTall: { value: 1 },
+      uTorchP: { value: new THREE.Vector3() }, uTorchD: { value: new THREE.Vector3(1, 0, 0) }, uTorchC: { value: new THREE.Color(0, 0, 0) }, uTorchM: { value: new THREE.Matrix4() }, tShadow: { value: null }, uCone: { value: new THREE.Vector2(0.9, 0.95) }, uSh: { value: 0 }, uWind: { value: fluid.wind }, uTall: { value: 1 }, uWin: U.uWin, uEye: { value: new THREE.Vector4(0, 0, 0, 0) },
       uFlashP: { value: new THREE.Vector4(0, 4, 0, 1) }, uFlashC: { value: new THREE.Color(0, 0, 0) }, uFlashM: { value: new THREE.Matrix4() }, tFlash: { value: null }, uFs: { value: 0 },
     };
-    const mk = (sh) => pass(this.u, /* glsl */ `precision highp sampler3D; precision highp sampler2DShadow; varying vec2 vUv; uniform highp sampler2D tDepth; uniform sampler2D tDye, tLit, tVel; uniform sampler3D tN; uniform mat4 uInv, uTorchM, uFlashM; uniform vec3 uCam, uFogC, uTorchP, uTorchD, uTorchC, uFlashC; uniform vec4 uFlashP; uniform vec2 uCone, uWind; uniform float uTime, uFog, uSh, uFs, uTall;
+    const mk = (sh) => pass(this.u, /* glsl */ `precision highp sampler3D; precision highp sampler2DShadow; varying vec2 vUv; uniform highp sampler2D tDepth; uniform sampler2D tDye, tLit, tVel; uniform sampler3D tN; uniform mat4 uInv, uTorchM, uFlashM; uniform vec3 uCam, uFogC, uTorchP, uTorchD, uTorchC, uFlashC; uniform vec4 uFlashP; uniform vec2 uCone, uWind, uWin; uniform vec4 uEye; uniform float uTime, uFog, uSh, uFs, uTall;
       ${sh ? 'uniform sampler2DShadow tShadow, tFlash;' : ''} ${SIZE}
       void main(){ float z = texture2D(tDepth, vUv).r; vec4 w = uInv * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0); vec3 hit = w.xyz / w.w, ray = hit - uCam; float tMax = length(ray); vec3 rd = ray / tMax; tMax = min(tMax, 46.0);
         float top = 3.1, t0 = 0.0, t1 = tMax; if (abs(rd.y) > 0.0001) { float a = (top - uCam.y) / rd.y, b = -uCam.y / rd.y; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)); }
         if (t1 <= t0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
         float ds = (t1 - t0) / float(STEPS), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec3 acc = vec3(0.0); float tr = 1.0;
-        for (int i = 0; i < STEPS; i++) { vec3 p = uCam + rd * (t0 + (float(i) + j) * ds); vec2 uv = p.xz / SZ + 0.5; vec2 od = max(abs(uv - 0.5) - 0.5, 0.0) * SZ; float outside = min(1.0, length(od) * 0.5); vec4 d = mix(texture2D(tDye, uv), vec4(1.0, 0.0, 0.0, 0.0), outside);
+        for (int i = 0; i < STEPS; i++) { vec3 p = uCam + rd * (t0 + (float(i) + j) * ds); vec2 uv = p.xz / SZ + 0.5; vec2 od = max(vec2(abs(p.x - uWin.x), abs(p.z)) - SZ * 0.5 + vec2(1.5, 0.0), 0.0); float outside = min(1.0, length(od) * 0.5); vec4 d = mix(texture2D(tDye, uv), vec4(1.0, 0.0, 0.0, 0.0), outside);
           vec2 vl = texture2D(tVel, uv).xy * (1.0 - outside); p.xz -= vl * min(0.16, 0.6 / (0.001 + length(vl))); vec3 np = vec3(p.x - uWind.x * uTime, p.y * 1.4 - uTime * 0.10, p.z - uWind.y * uTime) * 0.085; float n = texture(tN, np).r * 0.56 + texture(tN, np * 2.9 + 0.3).r * 0.28 + texture(tN, np * 8.3 + 0.7).r * 0.16; p.xz += vl * min(0.16, 0.6 / (0.001 + length(vl))); float y = max(p.y, 0.0);
-          float edge = smoothstep(${F(HX - 2)}, ${F(HX + 5)}, abs(p.x)) + smoothstep(${F(HZ - 2)}, ${F(HZ + 5)}, abs(p.z));
-          float fog = uFog * (1.0 + edge * 1.3) * d.r * smoothstep(0.33, 0.70, n + (d.r - 1.0) * 0.26) * exp(-y * uTall) * smoothstep(top, top - 0.9, y);
+          float edge = smoothstep(${F(HX - 2)}, ${F(HX + 5)}, -p.x) + smoothstep(${F(HZ - 2)}, ${F(HZ + 5)}, abs(p.z)); vec2 ed = p.xz - uEye.xy; float clearing = 1.0 - uEye.w * exp(-dot(ed, ed) / (uEye.z * uEye.z)); // thinner where the fight is
+          float fog = uFog * clearing * (1.0 + edge * 1.3) * d.r * smoothstep(0.33, 0.70, n + (d.r - 1.0) * 0.26) * exp(-y * uTall) * smoothstep(top, top - 0.9, y);
           float soot = min(d.g, 3.0) * smoothstep(0.12, 0.75, n + min(d.g, 1.6) * 0.22) * exp(-y * 0.55) * smoothstep(top, top - 1.1, y) * 0.62; float ext = fog + soot; if (ext < 0.0015) continue;
           vec3 L = texture2D(tLit, uv).rgb * (0.55 + 0.45 * exp(-y * 0.5));
           vec3 td = p - uTorchP; float tl = length(td); float ca = dot(td / max(tl, 0.001), uTorchD); float cone = smoothstep(uCone.x, uCone.y, ca);

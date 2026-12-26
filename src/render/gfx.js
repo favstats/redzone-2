@@ -41,7 +41,7 @@ export class Gfx {
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, 0.80 - uLow * 0.45); c = mix(c * vec3(0.93, 1.0, 1.04), c * vec3(1.05, 0.99, 0.93), smoothstep(0.02, 0.7, l)); c = mix(c, l * vec3(0.7, 1.0, 1.25) * 1.05, uSlow * 0.45);
         c *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.62; c = aces(c);
         c = pow(c, vec3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.42); c += (1.0 - c) * vec3(0.016, 0.010, 0.020) * (1.0 - l);
-        float edge = smoothstep(0.10, 0.52, r2); c = mix(c, vec3(0.78, 0.05, 0.03), edge * clamp(uHurt, 0.0, 1.0) * 0.8); c = mix(c, vec3(0.55, 0.02, 0.02), edge * uLow * (0.34 + 0.16 * sin(uTime * 5.5))); c += vec3(0.55, 0.30, 0.06) * edge * uPower * (0.55 + 0.2 * sin(uTime * 9.0));
+        float edge = smoothstep(0.10, 0.52, r2); c = mix(c, vec3(0.78, 0.05, 0.03), smoothstep(0.24, 0.56, r2) * clamp(uHurt, 0.0, 1.0) * 0.7); c = mix(c, vec3(0.55, 0.02, 0.02), edge * uLow * (0.34 + 0.16 * sin(uTime * 5.5))); c += vec3(0.55, 0.30, 0.06) * edge * uPower * (0.55 + 0.2 * sin(uTime * 9.0));
         c = mix(c, vec3(1.0, 0.98, 0.94), uFlash); c += (hash(vUv * uRes + fract(uTime) * 61.7) - 0.5) * (0.075 - 0.045 * min(l, 1.0)); c *= 1.0 - uFade; gl_FragColor = vec4(c, 1.0); }`);
     this.mips = []; this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.black.needsUpdate = true;
     // Lays the lit fog over the picture; taps from the wrong side of an edge are ignored.
@@ -67,13 +67,18 @@ export class Gfx {
   }
   shake(a) { this.trauma = Math.min(1, this.trauma + a); }
   // Third-person tactical camera: high, tilted, leading toward the aim point.
-  track(px, pz, ax, az, dt, HX, HZ) {
-    const lead = 0.2, wide = Math.max(1, 1.5 / Math.max(0.6, this.cam.aspect)), D = 25.5 * this.zoom * Math.min(1.5, wide);
-    let fx = px + THREE.MathUtils.clamp((ax - px) * lead, -4.5, 4.5), fz = pz + THREE.MathUtils.clamp((az - pz) * lead, -3.2, 3.2);
-    fx = THREE.MathUtils.clamp(fx, -HX + 8.5, HX - 8.5); fz = THREE.MathUtils.clamp(fz, -HZ + 5.5, HZ - 5);
+  track(px, pz, ax, az, dt, x0, x1, HZ, pitch = 0.89) {
+    const lead = 0.2, wide = Math.max(1, 1.5 / Math.max(0.6, this.cam.aspect)), D = 25.5 * this.zoom * Math.min(1.5, wide), cl = THREE.MathUtils.clamp;
+    const fx = cl(px + cl((ax - px) * lead, -4.5, 4.5), x0 + 8.5, x1 - 8.5), fz = cl(pz + cl((az - pz) * lead, -3.2, 3.2), -HZ + 5.5, HZ - 5);
     const k = 1 - Math.exp(-6.5 * dt); this.focus.x += (fx - this.focus.x) * k; this.focus.z += (fz - this.focus.z) * k; this.focus.y = 0;
-    const p = 0.89; this.goalPos = (this.goalPos || new THREE.Vector3()).set(this.focus.x, Math.sin(p) * D, this.focus.z + Math.cos(p) * D); this.goalLook = (this.goalLook || new THREE.Vector3()).set(this.focus.x, 0.4, this.focus.z);
+    const p = (this.pitch = (this.pitch ?? pitch) + (pitch - (this.pitch ?? pitch)) * (1 - Math.exp(-1.1 * dt))); this.goalPos = (this.goalPos || new THREE.Vector3()).set(this.focus.x, Math.sin(p) * D, this.focus.z + Math.cos(p) * D); this.goalLook = (this.goalLook || new THREE.Vector3()).set(this.focus.x, 0.4 + (0.89 - p) * 4, this.focus.z);
   }
+  // Slides from the tactical view into the Captain's eyes. k 0..1, yaw in model terms, tilt up positive.
+  eyes(k, x, y, z, yaw, tilt) {
+    const g = this.goalPos, l = this.goalLook, dx = l.x - g.x, dy = l.y - g.y, dz = l.z - g.z, y0 = Math.atan2(dx, dz), t0 = Math.atan2(dy, Math.hypot(dx, dz)), turn = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0)), a = y0 + turn * k, t = t0 + (tilt - t0) * k;
+    g.set(g.x + (x - g.x) * k, g.y + (y - g.y) * k, g.z + (z - g.z) * k); l.set(g.x + Math.sin(a) * Math.cos(t) * 9, g.y + Math.sin(t) * 9, g.z + Math.cos(a) * Math.cos(t) * 9);
+  }
+  lens(fov, near) { const c = this.cam; if (Math.abs(c.fov - fov) < 0.01 && Math.abs(c.near - near) < 0.0005) return; c.fov = fov; c.near = near; c.updateProjectionMatrix(); this.mixM.uniforms.nf.value.set(near, c.far); }
   place(pos, look, dt, rate = 0) {
     const k = rate ? 1 - Math.exp(-rate * dt) : 1; this.pos.lerp(pos, k); this.look.lerp(look, k); this.t += dt; this.trauma = Math.max(0, this.trauma - dt * 1.7);
     const s = this.trauma * this.trauma * this.shakeK, t = this.t * 31, n = (a) => Math.sin(t * 1.13 + a) * 0.6 + Math.sin(t * 2.37 + a * 3.1) * 0.4; this.kick.multiplyScalar(Math.exp(-14 * dt));
