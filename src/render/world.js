@@ -1,7 +1,7 @@
 // Sector 7: baked concrete, puddles with real reflections, crimson overgrowth, perimeter, sky.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { HX, HZ, U, NOISE_GLSL, FOG_GLSL, makeActorMaterial, Mesher, box, cyl, cone, sph, ico, tor, taper, jitter } from './kit.js';
+import { HX, HZ, U, NU, FAST_NOISE, NOISE_GLSL, FOG_GLSL, makeActorMaterial, Mesher, box, cyl, cone, sph, ico, tor, taper, jitter } from './kit.js';
 
 const BX = 84, BZ = 64; // world size covered by the ground bake
 export const PX = HX * 2 + 6, PZ = HZ * 2 + 6; // area covered by painted markings and splats
@@ -100,7 +100,7 @@ function bakeGround(renderer, size) {
   renderer.setRenderTarget(A); q.render(renderer);
   q.material = matB; renderer.setRenderTarget(B); q.render(renderer);
   renderer.setRenderTarget(old);
-  const an = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const an = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   A.texture.anisotropy = B.texture.anisotropy = an;
   matA.dispose(); matB.dispose(); paint.dispose(); q.dispose();
   return { A, B };
@@ -113,22 +113,22 @@ export class World {
     this.bake = bakeGround(renderer, Math.min(quality.bake, renderer.capabilities.maxTextureSize));
     this.gu = {
       tA: { value: this.bake.A.texture }, tB: { value: this.bake.B.texture }, tSplat: { value: null }, tRefl: { value: null },
-      uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uVein: { value: 1 },
+      uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uVein: { value: 1 }, tFilm: { value: null }, uFilm: { value: 0 },
     };
-    this.buildGround(); this.buildSky(); this.buildProps(); this.buildGrass(quality.grass); this.buildLights(quality); this.buildReflection();
+    this.gu.tVel = { value: null }; this.buildGround(); this.buildSky(); this.buildProps(); this.buildGrass(quality.grass); this.buildLights(quality); this.buildReflection();
     this.mood = 0; this.applyMood(0);
   }
 
   buildGround() {
     const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.gu, { uTime: U.uTime, uWet: U.uWet, uRain: U.uRain });
+      Object.assign(sh.uniforms, this.gu, NU, { uTime: U.uTime, uWet: U.uWet, uRain: U.uRain });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec4 vRC; uniform mat4 uReflM;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 gw = modelMatrix * vec4(position, 1.0); vGW = gw.xyz; vRC = uReflM * gw;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vGW; varying vec4 vRC;
-        uniform sampler2D tA, tB, tSplat, tRefl; uniform float uTime, uWet, uRain, uReflOn, uVein;
-        ${NOISE_GLSL}
+        uniform sampler2D tA, tB, tSplat, tRefl, tFilm; uniform float uTime, uWet, uRain, uReflOn, uVein, uFilm; float gFilm; vec2 gFd;
+        ${FAST_NOISE}
         vec2 ripples(vec2 p, float t){ vec2 s = vec2(0.0); for (int k = 0; k < 2; k++) { vec2 q = p * (k == 0 ? 1.7 : 2.6) + float(k) * 7.3; vec2 id = floor(q), f = fract(q) - 0.5; vec2 r = h22(id + floor(t + h21(id)) * 3.1); vec2 c = f - (r - 0.5) * 0.5; float a = fract(t + h21(id)); float d = length(c); float w = sin((d - a * 0.5) * 42.0) * exp(-abs(d - a * 0.5) * 16.0) * (1.0 - a); s += (d > 0.001 ? c / d : vec2(0.0)) * w; } return s; }
         float gPud; vec2 gD; float gVein;`)
         .replace('#include <map_fragment>', `
@@ -144,12 +144,15 @@ export class World {
           gPud = smoothstep(lvl, lvl + 0.055, gB.z);
           float damp1 = smoothstep(lvl - 0.16, lvl, gB.z);
           alb *= mix(1.0, 0.86, uWet) * mix(1.0, 0.74, damp1) * mix(1.0, 0.70, gPud);
+          gFilm = 0.0; gFd = vec2(0.0);
+          if (uFilm > 0.5 && suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0) { vec2 fu = vec2(suv.x, 1.0 - suv.y); vec4 fl = texture2D(tFilm, fu); if (fl.a > 0.01) { gFilm = smoothstep(0.10, 0.42, fl.a); vec2 e = vec2(0.055 / ${PX.toFixed(2)}, 0.055 / ${PZ.toFixed(2)}); gFd = vec2(texture2D(tFilm, fu + vec2(e.x, 0.0)).a - fl.a, texture2D(tFilm, fu + vec2(0.0, e.y)).a - fl.a); vec3 fc = fl.rgb / max(fl.a, 0.05); alb = mix(alb, fc * mix(1.0, 0.62, smoothstep(0.3, 1.0, fl.a)), gFilm * mix(0.94, 0.80, gPud)); } }
           diffuseColor.rgb = alb;`)
-        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = gA.a; roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, max(uWet * 0.7, damp1)); roughnessFactor = mix(max(roughnessFactor, 0.42), 0.09, smoothstep(0.86, 1.0, gPud)); roughnessFactor = mix(roughnessFactor, 0.32, clamp(sp.a, 0.0, 1.0) * 0.6);`)
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = gA.a; roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, max(uWet * 0.7, damp1)); roughnessFactor = mix(max(roughnessFactor, 0.42), 0.09, smoothstep(0.86, 1.0, gPud)); roughnessFactor = mix(roughnessFactor, 0.32, clamp(sp.a, 0.0, 1.0) * 0.6); roughnessFactor = mix(roughnessFactor, 0.17, gFilm * (1.0 - gPud));`)
         .replace('#include <normal_fragment_maps>', `
           vec2 gd = gD * (1.0 - gPud); gd += vec2(vnoise(vGW.xz * 60.0) - 0.5, vnoise(vGW.xz * 60.0 + 9.0) - 0.5) * 0.14 * (1.0 - gPud) * (1.0 - damp1 * 0.8); gd *= 1.0 - damp1 * 0.5;
           if (uRain > 0.01) gd += ripples(vGW.xz, uTime * 1.5) * gPud * uRain * 0.17;
           gd += vec2(sin(vGW.x * 3.0 + uTime * 1.1), cos(vGW.z * 3.4 + uTime * 0.9)) * 0.006 * gPud;
+          gd = mix(gd, gd * 0.35, gFilm) + clamp(gFd * 3.2, -0.8, 0.8) * smoothstep(0.02, 0.25, gFilm);
           normal = normalize((viewMatrix * vec4(normalize(vec3(-gd.x, 1.0, -gd.y)), 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `
           float pulse = 0.55 + 0.45 * sin(uTime * 1.3 + fbm(vGW.xz * 0.3) * 12.0 - length(vGW.xz) * 0.35);
@@ -163,13 +166,14 @@ export class World {
             vec3 soft = min(texture2DLodEXT(tRefl, rc, 4.5).rgb, vec3(3.0));
             outgoingLight = mix(outgoingLight, min(outgoingLight, vec3(0.7)), gPud); // lamps glint in puddles without burning out
             outgoingLight = mix(outgoingLight, sharp, gPud * min(fr * 1.35, 0.85));
+            outgoingLight = mix(outgoingLight, sharp * vec3(0.9, 0.5, 0.46), gFilm * (1.0 - gPud) * min(fr * 0.62, 0.5));
             outgoingLight += soft * fr * uWet * 0.34 * (1.0 - gPud) * (0.35 + damp1);
           }
           #include <opaque_fragment>`)
         .replace(/texture2DLodEXT/g, 'textureLod');
     };
     const g = new THREE.PlaneGeometry(220, 190); g.rotateX(-Math.PI / 2);
-    this.ground = new THREE.Mesh(g, mat); this.ground.receiveShadow = true; this.group.add(this.ground);
+    this.ground = new THREE.Mesh(g, mat); this.ground.receiveShadow = true; this.ground.renderOrder = 5; this.group.add(this.ground);
   }
 
   buildSky() {
@@ -272,27 +276,30 @@ export class World {
     this.push = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.75, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uTime: U.uTime, uWind: U.uWind, uPush: this.push });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTip; varying float vTip; varying float vHue; uniform float uTime, uWind; uniform vec4 uPush[8];')
+      Object.assign(sh.uniforms, { uTime: U.uTime, uWind: U.uWind, uPush: this.push, tVel: this.gu.tVel, uFilm: this.gu.uFilm });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTip; varying float vTip; varying float vHue; uniform float uTime, uWind, uFilm; uniform vec4 uPush[8]; uniform sampler2D tVel;')
         .replace('#include <project_vertex>', `vec4 gw = instanceMatrix * vec4(transformed, 1.0); vec2 o = instanceMatrix[3].xz; vTip = aTip; vHue = fract(sin(dot(o, vec2(12.9, 78.2))) * 43758.5);
           float t2 = aTip * aTip; float gust = sin(o.x * 0.35 + o.y * 0.22 - uTime * 1.6) * 0.5 + 0.5;
           gw.x += (sin(uTime * 2.3 + o.x * 1.7 + o.y) * 0.07 + gust * 0.24) * t2 * uWind; gw.z += (cos(uTime * 1.9 + o.y * 1.3) * 0.06 + gust * 0.07) * t2 * uWind;
           for (int i = 0; i < 8; i++) { vec2 d = gw.xz - uPush[i].xy; float l = length(d); float f = (1.0 - smoothstep(0.0, uPush[i].z, l)) * uPush[i].w; gw.xz += (l > 0.001 ? d / l : vec2(0.0)) * f * t2; gw.y -= f * t2 * 0.45; }
+          if (uFilm > 0.5) { vec2 fu = clamp(o / vec2(${PX.toFixed(2)}, ${PZ.toFixed(2)}) + 0.5, 0.005, 0.995); vec2 fv = texture2D(tVel, fu).xy; float fs = length(fv); if (fs > 0.05) { float b = min(fs * 0.10, 0.85) * t2; gw.xz += fv / fs * b; gw.y -= b * 0.55; } }
           vec4 mvPosition = modelViewMatrix * gw; gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTip; varying float vHue;')
         .replace('#include <color_fragment>', 'vec3 gc = mix(vec3(0.030, 0.006, 0.010), mix(vec3(0.42, 0.028, 0.040), vec3(0.60, 0.085, 0.045), vHue), vTip * vTip * 0.9 + vTip * 0.1); diffuseColor.rgb = gc;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vec3(0.30, 0.015, 0.02) * vTip * vTip * vTip * (0.35 + vHue * 0.6);');
     };
-    const m = new THREE.InstancedMesh(g, mat, count), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const cells = new Map(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     let n = 0, guard = 0;
     const noise = (x, z) => 0.5 + 0.25 * Math.sin(x * 0.55 + Math.sin(z * 0.4) * 2) + 0.25 * Math.sin(z * 0.62 + Math.sin(x * 0.33 + 2) * 2);
     while (n < count && guard++ < count * 40) {
       const x = (R() * 2 - 1) * (HX + 15), z = (R() * 2 - 1) * (HZ + 12), d = Math.max(Math.abs(x) - HX, Math.abs(z) - HZ), k = noise(x, z);
       if (d < -1.7 || (d < 0.3 && R() > 0.10 * (k > 0.6 ? 3 : 0.15)) || R() > 0.25 + k * 0.9 || (z < -HZ - 5.4 && Math.abs(x) < 13.5)) continue;
       const s = (0.55 + R() * 0.7 + k * 0.4) * (z > HZ ? 0.72 : 1) * (d < 0.3 ? 0.55 : 1);
-      M.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, R() * 6.28), new THREE.Vector3(s, s, s)); m.setMatrixAt(n++, M);
+      M.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, R() * 6.28), new THREE.Vector3(s, s, s)); n++; const key = Math.floor((x + 60) / 14) * 100 + Math.floor((z + 60) / 12); let c = cells.get(key); if (!c) cells.set(key, (c = [])); c.push(...M.elements);
     }
-    m.count = n; m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); this.grass = m;
+    // Planted in tiles, so only the grass in view is ever drawn.
+    this.grass = new THREE.Group(); this.group.add(this.grass);
+    for (const c of cells.values()) { const m = new THREE.InstancedMesh(g, mat, c.length / 16); m.instanceMatrix.array.set(c); m.receiveShadow = true; m.computeBoundingSphere(); m.boundingSphere.radius += 1.5; this.grass.add(m); }
   }
 
   buildLights(q) {
@@ -321,7 +328,7 @@ export class World {
   }
 
   buildReflection() {
-    this.rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.vcam = new THREE.PerspectiveCamera(); this.gu.tRefl.value = this.rt.texture;
   }
   setReflectionSize(w, h) { this.rt.setSize(Math.max(2, w | 0), Math.max(2, h | 0)); }

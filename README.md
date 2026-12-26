@@ -4,7 +4,7 @@ A 2.5D survival shooter for the browser, and the sequel to [Red Zone](https://gi
 
 **[Play it in your browser](https://favstats.github.io/redzone-2/)**
 
-![The Necromancer in night rain](shots/night-rain.jpg)
+![The Necromancer makes an entrance](shots/entrance.jpg)
 
 **The year is 2048.** You are Captain Favnon Peng. A year ago you held Sector 7 on the edge of the Red Zone, a wasteland overrun by mutated creatures and rogue AI constructs. The outpost still stands. The Zone has grown over its walls, and it wants the cure back.
 
@@ -31,11 +31,17 @@ Go to [favstats.github.io/redzone-2](https://favstats.github.io/redzone-2/). The
 
 Eight weapons, five turret types, barricades, vines, mines, healing platforms, the animal companions with their lines, graves and Dolphin revivals, combos and power mode, three bosses, weather, hazards, night mode, the skill tree, achievements and the minimap.
 
-![A storm wave](shots/storm.jpg)
+![A night wave in the rain](shots/night-rain.jpg)
 
 ## What changed
 
 **Look and sound.** Everything is real 3D seen from a tilted camera: sculpted creatures with fur and wounds, wet concrete with reflections, floodlights, a torch at night, gore that stays on the ground. No image or sound files are used. Models, textures, effects and music are all generated from code.
+
+**Physics and light.** The fog, smoke and blood are a fluid simulation running on the graphics card: bodies leave wakes, bullets cut tunnels, blasts punch holes, and blood runs with the rain into the puddles. Everything that dies falls with real weight, loses limbs where it was hit, piles up and can be thrown again by the next explosion. The torch, muzzle flashes and explosions cast moving shadows through the fog.
+
+![After the fight](shots/aftermath.jpg)
+
+**One take.** The camera swoops from the menu into the fight, bosses get an entrance, the last kill slows down, and it pulls away when you fall. Press any key to hurry an entrance along, or turn off Cinematic camera in Settings. It starts turned off if your system asks for reduced motion.
 
 **Fixed from the first game**
 

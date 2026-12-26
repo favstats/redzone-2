@@ -54,6 +54,14 @@ button, input, select { font: inherit; color: inherit; }
 .arrow { left: 0; top: 0; width: 0; height: 0; border: 7px solid transparent; border-left: 14px solid var(--rust); margin: -7px; } .arrow.boss-a { border-left-color: #ff7a3a; border-width: 11px 11px 11px 22px; margin: -11px; }
 .cross { left: 0; top: 0; width: 44px; height: 44px; margin: -22px; filter: drop-shadow(0 0 2px #000); }
 
+/* ---- the camera has the floor ---- */
+.hud > * { transition: opacity .45s, translate .6s cubic-bezier(.16, 1, .3, 1); }
+.hud .say, .hud .cross, .hud .arrow { transition: none; }
+.hud.away > :not(.bars, .say) { opacity: 0 !important; }
+.hud.away > .tl { translate: -36px 0; } .hud.away > .bl, .hud.away > .guns, .hud.away > .kit { translate: 0 44px; } .hud.away > .map { translate: 36px 0; } .hud.away > .boss { translate: 0 -40px; }
+.hud > .bars { inset: 0; overflow: hidden; } .bars::before, .bars::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #060404; transition: transform .7s cubic-bezier(.16, 1, .3, 1); } .bars::before { top: 0; transform: translateY(-101%); } .bars::after { bottom: 0; transform: translateY(101%); } .scope .bars::before, .scope .bars::after { transform: none; }
+.name { position: absolute; left: clamp(24px, 5.4vw, 84px); bottom: calc(9vh + 26px); font: 800 clamp(56px, 11vw, 168px)/.8 var(--disp); color: var(--bone); filter: url(#worn); opacity: 0; transform: translateX(-26px); transition: opacity .25s, transform .3s; } .scope .name { opacity: 1; transform: none; transition: opacity .5s 1.15s, transform 1.1s 1.15s cubic-bezier(.16, 1, .3, 1); }
+
 /* ---- menus ---- */
 .screen { position: absolute; inset: 0; overflow: auto; padding: clamp(24px, 5.4vw, 84px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: linear-gradient(90deg, #0d0808f2 0, #0d0808d0 34%, #0d080800 74%); }
 .screen.full { background: linear-gradient(90deg, #0d0808f7, #0d0808dd 55%, #0d080870); }
@@ -81,4 +89,4 @@ h2 { margin: 0 0 20px; font: 800 clamp(46px, 6.4vw, 84px)/.88 var(--disp); }
 @media (max-width: 620px) { .tl { left: 14px; top: 12px; width: 150px; } .wave { font-size: 40px; } .phase { font-size: 14px; } .map { right: 12px; top: 12px; width: 110px; height: 72px; } .fps { right: 12px; top: 88px; } .boss { top: 124px; width: calc(100% - 28px); } .feed { top: 190px; width: 92%; } .feed .wave-m, .feed .boss-m { font-size: 40px; } .feed p { font-size: 15px; } .combo b { font-size: 48px; } .guns { bottom: 142px; } .gun.none { display: none; } .gun:not(.on) { width: 36px; } .gun:not(.on) .ico { inset: 16px 4px 16px; } .gun.on { width: 140px; } .gun.on .ico { inset: 8px 56px 34px 10px; } .gun.on .am { font-size: 36px; right: 9px; } .bl { left: 14px; bottom: 78px; width: calc(100% - 28px); } .hp b { font-size: 40px; } .bar { height: 8px; margin-top: 6px; } .stam { height: 3px; } .kit { left: 14px; right: 14px; bottom: 12px; grid-template-columns: repeat(6, 1fr); } .it { height: 50px; } .kit .tt { position: absolute; right: 0; bottom: 74px; } .it.word p { left: 6px; font-size: 14px; } .foot { position: static; margin-top: 24px; } }
 @media (max-height: 760px) { h1 { font-size: clamp(70px, 21vh, 170px); } .lede { margin-bottom: 16px; } .menu button { font-size: 24px; } .screen { justify-content: safe center; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } .feed p { animation: msg var(--t, 2.6s) steps(1) both !important; animation-duration: var(--t, 2.6s) !important; } }
-#ui:not(.play) :is(.cross, .say) { visibility: hidden; }
+#ui:not(.play) :is(.cross, .say, .bars) { visibility: hidden; }

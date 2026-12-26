@@ -29,10 +29,11 @@ export class UI {
       <div class="kit"><div class="tt"></div>
         <div class="it" data-k="turrets"><em>T</em>${ico('turret0')}<b class="num"></b></div><div class="it" data-k="barricades"><em>B</em>${ico('barricade')}<b class="num"></b></div><div class="it" data-k="vines"><em>V</em>${ico('vines')}<b class="num"></b></div>
         <div class="it" data-k="mines"><em>M</em>${ico('mine')}<b class="num"></b></div><div class="it" data-k="platformCD"><em>H</em>${ico('platform')}<i></i><p class="num"></p></div><div class="it word" data-k="specialCD"><em>Q</em><i></i><p class="num"></p></div></div>
+      <div class="bars"><div class="name"></div></div>
       <svg class="cross" viewBox="-22 -22 44 44"><g fill="none" stroke="#efe6cf" stroke-width="2"><path class="arms"/><circle class="ring" r="17" stroke="#e2a24a" stroke-width="3" pathLength="1" stroke-dasharray="0 1" transform="rotate(-90)"/></g><circle r="1.4" fill="#efe6cf"/></svg>`;
     this.root.append(h);
     this.e = { wave: q('.wave span'), dir: q('.wave small'), phase: q('.phase'), line: q('.tl .line'), lineI: q('.tl .line i'), score: q('.score'), map: q('.map').getContext('2d'), fps: q('.fps'), boss: q('.boss'), feed: q('.feed'), combo: q('.combo'), comboB: q('.combo b'), bl: q('.bl'), power: q('.power'), hp: q('.hp b'), hpS: q('.hp small'), hpI: q('.bar i:not(.lag)'), hpL: q('.bar .lag'), stam: q('.stam i'), guns: [...h.querySelectorAll('.gun')], tt: q('.tt'), its: [...h.querySelectorAll('.it')], cross: q('.cross'), arms: q('.arms'), ring: q('.ring') };
-    this.sayPool = Array.from({ length: 8 }, () => { const s = el('div', 'say hide', '<span></span>'); h.prepend(s); return { el: s, sp: s.firstChild, t: 0 }; });
+    this.e.name = q('.name'); this.sayPool = Array.from({ length: 8 }, () => { const s = el('div', 'say hide', '<span></span>'); h.prepend(s); return { el: s, sp: s.firstChild, t: 0 }; });
     this.arrows = Array.from({ length: 12 }, () => { const a = el('div', 'arrow hide'); h.append(a); return a; });
   }
 
@@ -74,8 +75,14 @@ export class UI {
     const rows = []; for (const s of this.sayPool) { if (!s.on) continue; s.t -= dt; const o = s.owner; if (s.t <= 0 || !o) { s.on = false; s.el.classList.add('hide'); continue; } const q = this.view.project(o.x, o.y, o.bossType ? 6 : o.isPlayer ? 3 : 2.9); s.el.style.visibility = q.x < -60 || q.y < -20 || q.x > this.view.gfx.w + 60 || q.y > this.view.gfx.h + 80 ? 'hidden' : ''; let x = Math.max(8, Math.min(this.view.gfx.w - s.w - 8, q.x - s.w / 2)), y = q.y - s.h; for (const r of rows) if (Math.abs(r.x - x) < (r.w + s.w) / 2 && Math.abs(r.y - y) < s.h) y = r.y - s.h - 3; rows.push({ x, y, w: s.w }); s.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; s.el.style.opacity = Math.min(1, s.t * 4); }
   }
   msg(text, cat = 'info') {
+    if (cat === 'boss' && this.settings.cinematic && this.view.dir.kind === 'boss') return; // the entrance already says it
     const f = this.e.feed, n = el('p', { wave: 'wave-m', boss: 'boss-m', warn: 'warn-m', denied: 'denied-m', ally: 'ally-m', special: 'special-m', ach: 'ach-m' }[cat] || ''); if (cat === 'denied') f.querySelectorAll('.denied-m').forEach((x) => x.remove());
     n.textContent = cat === 'boss' ? text.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace('Appears!', 'appears') : text; const t = cat === 'wave' || cat === 'boss' ? 3 : cat === 'denied' ? 1.4 : cat === 'ach' ? 4 : 2.6; n.style.setProperty('--t', t + 's'); f.append(n); setTimeout(() => n.remove(), t * 1000); while (f.children.length > 4) f.firstChild.remove();
+  }
+  // While the camera has the floor the instruments step back; a boss gets its name on screen.
+  film(cut) {
+    const k = cut && (cut.kind === 'intro' ? (cut.t < cut.dur - 0.7 ? 'intro' : '') : cut.kind === 'boss' ? (cut.t < cut.dur - 0.8 ? 'boss' : '') : '') || '';
+    this.set('film', k, (v) => { this.hud.classList.toggle('away', !!v); this.hud.classList.toggle('scope', v === 'boss'); if (v === 'boss') this.e.name.textContent = BOSSES[cut.e.bossType].name; });
   }
   event(t, d) {
     if (t === 'msg') this.msg(d.text, d.cat); else if (t === 'say') this.say(d); else if (t === 'streak') this.msg(`${d.n} kill streak`, 'special'); else if (t === 'power' && d.on) this.msg('Power mode. Double shots, faster fire', 'special'); else if (t === 'unlock') this.msg(`${d.w.name} recovered, press ${d.i + 1}`, 'special'); else if (t === 'achievement') this.msg(`${d.name}. ${d.desc}`, 'ach'); else if (t === 'skillpoint') this.msg('Skill point earned, press K', 'ach'); else if (t === 'start') { this.c.clear(); this.e.feed.innerHTML = ''; this.sayPool.forEach((s) => { s.t = 0; }); }
@@ -108,7 +115,7 @@ export class UI {
   }
   s_settings(s) {
     s.classList.add('full'); s.append(el('h2', '', 'Settings')); const f = el('div', 'set'), c = this.settings, row = (label, input) => { const l = el('label'); l.append(el('span', '', label), input); f.append(l); }, range = (k, label) => { const i = el('input'); i.type = 'range'; i.min = 0; i.max = 100; i.value = Math.round(c[k] * 100); i.oninput = () => { c[k] = i.value / 100; this.act.save(); }; row(label, i); }, check = (k, label) => { const i = el('input'); i.type = 'checkbox'; i.checked = c[k]; i.onchange = () => { c[k] = i.checked; this.act.save(); }; row(label, i); };
-    range('sfx', 'Sound effects'); range('music', 'Music'); const sel = el('select'); GFX.forEach(([v, t]) => { const o = el('option', '', t); o.value = v; o.selected = v === c.quality; sel.append(o); }); sel.onchange = () => { c.quality = sel.value; this.act.save(); this.act.quality(); }; row('Graphics quality', sel); check('shake', 'Screen shake'); check('flash', 'Camera flashes'); check('damageNumbers', 'Damage numbers'); check('showFps', 'Show frame rate');
+    range('sfx', 'Sound effects'); range('music', 'Music'); const sel = el('select'); GFX.forEach(([v, t]) => { const o = el('option', '', t); o.value = v; o.selected = v === c.quality; sel.append(o); }); sel.onchange = () => { c.quality = sel.value; this.act.save(); this.act.quality(); }; row('Graphics quality', sel); check('shake', 'Screen shake'); check('flash', 'Camera flashes'); check('cinematic', 'Cinematic camera'); check('damageNumbers', 'Damage numbers'); check('showFps', 'Show frame rate');
     const r = el('div', 'row'), d = el('button', 'txt'), p = el('button', 'txt'); d.type = p.type = 'button'; d.textContent = 'Restore default settings'; d.onclick = () => { this.act.defaults(); this.open('settings', true); }; p.textContent = 'Reset skills and achievements'; p.onclick = () => { if (p.dataset.sure) { this.act.wipe(); p.textContent = 'Progress reset'; p.disabled = true; } else { p.dataset.sure = 1; p.textContent = 'Click again to erase all progress'; } }; r.append(d, p); f.append(r); s.append(f); this.addBack(s);
   }
 }

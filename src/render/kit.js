@@ -45,6 +45,22 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, zoneFog(vFogWorld, vFogDist, fogNear, fogFar));
 #endif`;
 
+// Lamps that do not reach a pixel cost nothing there.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( directLight,/g, 'if ( directLight.visible ) RE_Direct( directLight,');
+
+// The same value noise as NOISE_GLSL, read from two small textures: one fetch instead of eight hashes.
+const lattice = (n, d) => { const a = new Uint8Array(n ** d); let s = 90210; for (let i = 0; i < a.length; i++) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; a[i] = s >>> 24; } const t = d === 3 ? new THREE.Data3DTexture(a, n, n, n) : new THREE.DataTexture(a, n, n); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (d === 3) t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
+export const NU = { tN2: { value: null }, tN3: { value: null } };
+if (typeof document !== 'undefined') { NU.tN2.value = lattice(256, 2); NU.tN3.value = lattice(32, 3); }
+export const FAST_NOISE = /* glsl */ `
+uniform sampler2D tN2; uniform mediump sampler3D tN3;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p + n + 17.1)); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = p - i; return textureLod(tN2, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = mat2(1.6,1.2,-1.2,1.6) * p; a *= 0.5; } return s + 0.016; }
+float n3(vec3 p){ vec3 i = floor(p), f = p - i; return textureLod(tN3, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 32.0, 0.0).r; }
+`;
+
 export const NOISE_GLSL = /* glsl */ `
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p + n + 17.1)); }
@@ -61,7 +77,7 @@ float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
 export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '#9aa4a0' } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...params });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = U.uTime;
+    sh.uniforms.uTime = U.uTime; Object.assign(sh.uniforms, NU);
     sh.uniforms.uRim = U.uRim;
     sh.uniforms.uWet = U.uWet; sh.uniforms.uBlood = { value: blood }; sh.uniforms.uWear = { value: wear }; sh.uniforms.uRimC = { value: new THREE.Color(rim) };
     sh.vertexShader = sh.vertexShader
@@ -82,7 +98,7 @@ export function makeActorMaterial(params = {}, { blood = 0.12, wear = 1, rim = '
       .replace('#include <common>', `#include <common>
         uniform float uTime, uWet, uBlood, uWear; uniform vec3 uRim, uRimC; float gH, gGrime, gScr, gBl;
         varying vec3 vEmit; varying vec2 vMR; varying vec3 vObj; varying vec4 vFx; varying vec4 vTint;
-        ${NOISE_GLSL}`)
+        ${FAST_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= vTint.rgb;
         float dn = 0.0;
@@ -276,22 +292,28 @@ export class Rig {
       m.receiveShadow = true;
       m.count = 0;
       scene.add(m);
-      this.parts.push({ m, o, fx, tint });
+      this.parts.push({ m, o, fx, tint, name: d.name });
     }
   }
   begin() { for (const p of this.parts) p.m.count = 0; }
-  add(x, y, z, yaw, scale, state, t, fx, tint) {
+  // Sets the skeleton without drawing it. gone: names of parts this one has lost.
+  place(x, y, z, yaw, scale, state, t, gone) {
     for (const [o, p] of this.rest) { o.position.copy(p); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.visible = true; }
     const r = this.root;
     r.position.set(x, y, z);
     r.rotation.set(state?.fall || 0, yaw, state?.roll || 0, 'YXZ');
     r.scale.set(scale, scale, scale);
     if (this.def.pose) this.def.pose(this.n, state, t);
+    if (gone) for (const g of gone) this.n[g].visible = false;
     r.updateMatrixWorld(true);
-    for (const p of this.parts) {
-      if (!p.o.visible || p.m.count >= this.capacity) continue;
+  }
+  shown(n) { for (; n && n !== this.root; n = n.parent) if (!n.visible) return false; return true; }
+  add(x, y, z, yaw, scale, state, t, fx, tint, gone) { this.place(x, y, z, yaw, scale, state, t, gone); for (let i = 0; i < this.parts.length; i++) { const o = this.parts[i].o; if (o.visible && (!gone || this.shown(o))) this.put(i, o.matrixWorld, fx, tint); } }
+  put(k, matrix, fx, tint) {
+    const p = this.parts[k];
+    if (p.m.count < this.capacity) {
       const i = p.m.count++;
-      p.m.setMatrixAt(i, p.o.matrixWorld);
+      p.m.setMatrixAt(i, matrix);
       p.fx.setXYZW(i, fx ? fx[0] : 0, fx ? fx[1] : 0, fx ? fx[2] : 0, fx ? fx[3] : 0);
       p.tint.setXYZW(i, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1, tint ? tint[3] : 1);
     }
@@ -299,7 +321,7 @@ export class Rig {
   end() {
     for (const p of this.parts) {
       p.m.visible = p.m.count > 0;
-      if (p.m.visible) p.m.instanceMatrix.needsUpdate = p.fx.needsUpdate = p.tint.needsUpdate = true;
+      if (p.m.visible) for (const a of [p.m.instanceMatrix, p.fx, p.tint]) { a.clearUpdateRanges(); a.addUpdateRange(0, p.m.count * a.itemSize); a.needsUpdate = true; }
     }
   }
   // Draw one collapsed instance so the shader compiles before the first real use.
